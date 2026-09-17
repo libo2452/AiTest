@@ -18,3 +18,15 @@ View your app in AI Studio: https://ai.studio/apps/a0ce49ee-754e-4bf6-9736-ae376
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## QABot Web UI
+
+OpenCode 机器人可视化交互界面在 [`qabot/`](qabot/README.md)，对应 CSDN 项目篇 25。
+
+```bash
+cd qabot
+npm install
+npm run dev
+```
+
+打开 `http://127.0.0.1:8080`。
