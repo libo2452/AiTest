@@ -23,6 +23,8 @@ View your app in AI Studio: https://ai.studio/apps/a0ce49ee-754e-4bf6-9736-ae376
 
 OpenCode 机器人可视化交互界面在 [`qabot/`](qabot/README.md)，对应 CSDN 项目篇 25。
 
+相关文档在 [`qaboot/`](qaboot/README.md)。
+
 ```bash
 cd qabot
 npm install
