@@ -31,4 +31,4 @@ npm install
 npm run dev
 ```
 
-打开 `http://127.0.0.1:8080`。
+打开 `http://127.0.0.1:8080`。对话走 OpenCode Server（先启动 `opencode serve --port 4096`）。

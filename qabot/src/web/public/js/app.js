@@ -72,7 +72,11 @@
     try {
       const health = await window.qabotApi.health();
       const hr = health.hotreload;
-      els.healthStatus.innerHTML = `服务正常<br>知识库 ${health.knowledgeDocs} 篇<br>热加载 ${hr.watching ? "监听中" : "未启动"} · 插件 ${hr.plugins.length}`;
+      const oc = health.opencode || {};
+      const ocLabel = oc.healthy
+        ? `OpenCode 已连接 ${oc.version || ""}`.trim()
+        : `OpenCode 未连接 ${oc.baseUrl || ""}`.trim();
+      els.healthStatus.innerHTML = `服务正常<br>${ocLabel}<br>知识库 ${health.knowledgeDocs} 篇<br>热加载 ${hr.watching ? "监听中" : "未启动"} · 插件 ${hr.plugins.length}`;
     } catch (error) {
       els.healthStatus.textContent = `连接失败：${error.message}`;
     }

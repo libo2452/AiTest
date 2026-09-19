@@ -59,7 +59,7 @@ npm install
 npm run dev
 ```
 
-默认 `http://127.0.0.1:8080`。未配置 `GEMINI_API_KEY` 时使用本地规则和知识库，界面与 SSE 流程仍然完整。
+默认 `http://127.0.0.1:8080`。问答请求转发到 `opencode serve`（`OPENCODE_BASE_URL`，默认 `http://127.0.0.1:4096`），通过 `POST /session/:id/prompt_async` + `GET /event` 流式取回复，失败时回退 `POST /session/:id/message`。
 
 ## 常见异常
 
@@ -70,3 +70,4 @@ npm run dev
 | SSE 没有增量 | 看响应是否为 `text/event-stream`，事件是否为 `data: {...}` |
 | 代码不高亮 | marked 15 不再支持 `highlight` 选项，需在渲染后对 `pre code` 调 highlight.js |
 | 热加载无变化 | 确认改的是 `plugins/` 下 `.ts/.js`，并刷新 `/api/health` |
+| OpenCode 未连接 | 先跑 `opencode serve --port 4096`，或改 `OPENCODE_BASE_URL` |

@@ -29,4 +29,5 @@ Fastify、Web 界面、SSE、流式响应、热加载、QABot、OpenCode、前�
 | SSE 流式对话 | `POST /api/chat` |
 | 会话管理 | `qabot/src/data/session-manager.ts` |
 | 热加载协同 | `qabot/src/services/hotreload.ts`、`GET /api/hotreload` |
+| OpenCode HTTP | `qabot/src/services/opencode.ts`（不再调用 Gemini） |
 | 富文本 / 代码高亮 | `qabot/src/web/public/js/markdown.js` |

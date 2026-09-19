@@ -48,6 +48,10 @@ export async function buildServer(
     time: new Date().toISOString(),
     knowledgeDocs: knowledge.list().length,
     hotreload: hotreload.status(),
+    opencode: {
+      baseUrl: cfg.opencode.baseUrl,
+      ...(await bot.opencodeHealth()),
+    },
   }));
 
   app.get("/api/hotreload", async () => hotreload.status());

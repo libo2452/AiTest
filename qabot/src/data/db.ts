@@ -17,7 +17,8 @@ export function openDatabase(dbPath: string): DatabaseSync {
       title TEXT NOT NULL,
       pinned INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      opencode_session_id TEXT
     );
 
     CREATE TABLE IF NOT EXISTS messages (
@@ -42,5 +43,12 @@ export function openDatabase(dbPath: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(pinned DESC, updated_at DESC);
   `);
+  ensureColumn(db, "sessions", "opencode_session_id", "TEXT");
   return db;
+}
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, type: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>;
+  if (cols.some((col) => col.name === column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }

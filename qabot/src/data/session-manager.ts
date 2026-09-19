@@ -9,6 +9,7 @@ export interface Session {
   pinned: boolean;
   createdAt: number;
   updatedAt: number;
+  opencodeSessionId: string | null;
 }
 
 export interface Message {
@@ -34,6 +35,7 @@ interface SessionRow {
   pinned: number;
   created_at: number;
   updated_at: number;
+  opencode_session_id: string | null;
 }
 
 interface MessageRow {
@@ -52,6 +54,7 @@ function mapSession(row: SessionRow): Session {
     pinned: Boolean(row.pinned),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    opencodeSessionId: row.opencode_session_id ?? null,
   };
 }
 
@@ -75,7 +78,7 @@ export class SessionManager {
   list(): Session[] {
     const rows = this.db
       .prepare(
-        "SELECT id, title, pinned, created_at, updated_at FROM sessions ORDER BY pinned DESC, updated_at DESC",
+        "SELECT id, title, pinned, created_at, updated_at, opencode_session_id FROM sessions ORDER BY pinned DESC, updated_at DESC",
       )
       .all() as unknown as SessionRow[];
     return rows.map(mapSession);
@@ -83,7 +86,7 @@ export class SessionManager {
 
   get(id: string): Session | null {
     const row = this.db
-      .prepare("SELECT id, title, pinned, created_at, updated_at FROM sessions WHERE id = ?")
+      .prepare("SELECT id, title, pinned, created_at, updated_at, opencode_session_id FROM sessions WHERE id = ?")
       .get(id) as unknown as SessionRow | undefined;
     return row ? mapSession(row) : null;
   }
@@ -96,10 +99,11 @@ export class SessionManager {
       pinned: false,
       createdAt: now,
       updatedAt: now,
+      opencodeSessionId: null,
     };
     this.db
       .prepare(
-        "INSERT INTO sessions (id, title, pinned, created_at, updated_at) VALUES (?, ?, 0, ?, ?)",
+        "INSERT INTO sessions (id, title, pinned, created_at, updated_at, opencode_session_id) VALUES (?, ?, 0, ?, ?, NULL)",
       )
       .run(session.id, session.title, session.createdAt, session.updatedAt);
     return session;
@@ -115,6 +119,12 @@ export class SessionManager {
       .prepare("UPDATE sessions SET title = ?, pinned = ?, updated_at = ? WHERE id = ?")
       .run(title, pinned ? 1 : 0, updatedAt, id);
     return this.get(id);
+  }
+
+  bindOpenCodeSession(id: string, opencodeSessionId: string): void {
+    this.db
+      .prepare("UPDATE sessions SET opencode_session_id = ?, updated_at = ? WHERE id = ?")
+      .run(opencodeSessionId, Date.now(), id);
   }
 
   delete(id: string): boolean {

@@ -14,9 +14,16 @@ QABot    qabot/src/core/qabot.ts
         ├─ SessionManager   qabot/src/data/
         ├─ Intent           qabot/src/services/intent.ts
         ├─ Knowledge        qabot/src/services/knowledge.ts
-        ├─ Codegen          qabot/src/services/codegen.ts
         ├─ HotReload        qabot/src/services/hotreload.ts
-        └─ LlmClient        qabot/src/services/llm.ts
+        └─ OpenCodeClient   qabot/src/services/opencode.ts
+              │
+              ▼
+        opencode serve      http://127.0.0.1:4096
+              POST /session
+              POST /session/:id/prompt_async
+              POST /session/:id/message
+              GET  /event
+              GET  /global/health
 ```
 
 ## 数据层（项目篇 20）
@@ -27,7 +34,7 @@ QABot    qabot/src/core/qabot.ts
 - `messages`：一条会话内的用户 / 助手消息
 - `memories`：跨轮次记忆槽（预留）
 
-消息正文只存在本地库，供 Web 回放。若后续对接真实 `opencode serve`，可以把 `opencode_session_id` 做成指针，避免两套消息各写一份。
+本地 `sessions.opencode_session_id` 指向 `opencode serve` 上的真实会话。Web 回放读本地消息；模型推理走 OpenCode HTTP。
 
 ## 服务层（项目篇 21–24）
 
@@ -35,9 +42,8 @@ QABot    qabot/src/core/qabot.ts
 | --- | --- | --- |
 | 意图 | `intent.ts` | 规则分类，空输入或过短则追问 |
 | 知识库 | `knowledge.ts` | 扫描 `qabot/knowledge/*.md` 做关键词检索 |
-| 代码生成 | `codegen.ts` | 无 API Key 时用模板；带静态括号检查 |
 | 热加载 | `hotreload.ts` | `fs.watch(plugins/)`，版本写在插件文件里 |
-| LLM | `llm.ts` | 有 `GEMINI_API_KEY` 则走 Gemini SSE，否则本地切块 |
+| OpenCode | `opencode.ts` | 调用 `opencode serve` 的 session / message / SSE，不再走 Gemini |
 
 ## Web 层（项目篇 25）
 

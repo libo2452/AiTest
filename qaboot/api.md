@@ -12,7 +12,12 @@
   "service": "qabot-web",
   "time": "2026-09-17T03:02:28.101Z",
   "knowledgeDocs": 2,
-  "hotreload": {
+    "opencode": {
+      "baseUrl": "http://127.0.0.1:4096",
+      "healthy": true,
+      "version": "1.x"
+    },
+    "hotreload": {
     "watching": true,
     "pluginDir": ".../qabot/plugins",
     "plugins": [{ "name": "example-plugin.ts", "version": "1.0.0" }],

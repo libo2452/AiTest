@@ -11,7 +11,8 @@ function memoryDb(): SessionManager {
       title TEXT NOT NULL,
       pinned INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      opencode_session_id TEXT
     );
     CREATE TABLE messages (
       id TEXT PRIMARY KEY,

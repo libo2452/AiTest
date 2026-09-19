@@ -1,9 +1,9 @@
 import type { IntentResult } from "../services/intent.ts";
 import { classifyIntent } from "../services/intent.ts";
 import type { KnowledgeBase } from "../services/knowledge.ts";
-import type { CodegenService } from "../services/codegen.ts";
 import type { SessionManager, Message, Session } from "../data/session-manager.ts";
-import { chunkText, type LlmClient } from "../services/llm.ts";
+import { chunkText } from "../services/llm.ts";
+import type { OpenCodeClient } from "../services/opencode.ts";
 
 export interface AnswerEvent {
   type: "meta" | "delta" | "done" | "error";
@@ -15,13 +15,10 @@ export interface AnswerEvent {
 }
 
 export class QABot {
-  private pendingSlots = new Map<string, string[]>();
-
   constructor(
     private readonly sessions: SessionManager,
     private readonly knowledge: KnowledgeBase,
-    private readonly codegen: CodegenService,
-    private readonly llm: LlmClient,
+    private readonly opencode: OpenCodeClient,
   ) {}
 
   listSessions(): Session[] {
@@ -43,8 +40,11 @@ export class QABot {
   }
 
   deleteSession(id: string): boolean {
-    this.pendingSlots.delete(id);
     return this.sessions.delete(id);
+  }
+
+  async opencodeHealth() {
+    return this.opencode.health();
   }
 
   async *answer(sessionId: string, content: string): AsyncGenerator<AnswerEvent> {
@@ -70,24 +70,24 @@ export class QABot {
       return;
     }
 
-    const pending = this.pendingSlots.get(sessionId) ?? [];
-    const intent = classifyIntent(content, pending);
+    const intent = classifyIntent(content);
     this.sessions.addMessage({ sessionId, role: "user", content, intent: intent.type });
     yield { type: "meta", sessionId, intent };
 
-    const history = this.sessions.listMessages(sessionId).slice(-12);
-    let full = "";
     try {
-      if (intent.type === "clarify") {
-        this.pendingSlots.set(sessionId, intent.missing ?? ["goal"]);
-        full = this.clarifyPrompt(content, intent);
-      } else {
-        this.pendingSlots.delete(sessionId);
-        full = await this.composeAnswer(content, intent, history);
+      const remoteId = await this.ensureOpenCodeSession(sessionId, content);
+      const system = this.buildSystemPrompt(content, intent);
+      let full = "";
+      for await (const chunk of this.opencode.promptStream({
+        sessionId: remoteId,
+        text: content,
+        system,
+      })) {
+        full += chunk.text;
+        yield { type: "delta", text: chunk.text };
       }
-
-      for await (const chunk of this.streamAnswer(full, history, intent)) {
-        yield { type: "delta", text: chunk };
+      if (!full.trim()) {
+        throw new Error("OpenCode 返回了空回复，请检查 serve 进程和模型配置");
       }
       const saved = this.sessions.addMessage({
         sessionId,
@@ -95,14 +95,42 @@ export class QABot {
         content: full,
         intent: intent.type,
       });
-      if (!this.sessions.get(sessionId)?.title || this.sessions.get(sessionId)?.title === "新对话") {
+      const current = this.sessions.get(sessionId);
+      if (!current?.title || current.title === "新对话") {
         this.sessions.update(sessionId, { title: content.slice(0, 24) });
       }
       yield { type: "done", sessionId, messageId: saved.id };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      yield { type: "error", message };
+      yield {
+        type: "error",
+        message: `${message}。请确认已启动 \`opencode serve\`（默认 http://127.0.0.1:4096）。`,
+      };
     }
+  }
+
+  private async ensureOpenCodeSession(sessionId: string, content: string): Promise<string> {
+    const current = this.sessions.get(sessionId);
+    if (current?.opencodeSessionId) return current.opencodeSessionId;
+    const created = await this.opencode.createSession(content.slice(0, 24) || "QABot");
+    this.sessions.bindOpenCodeSession(sessionId, created.id);
+    return created.id;
+  }
+
+  private buildSystemPrompt(content: string, intent: IntentResult): string {
+    const hits = this.knowledge.search(content);
+    const knowledge = hits.length
+      ? hits
+          .map((hit, index) => `${index + 1}. ${hit.doc.title}\n${hit.snippet}\n来源: ${hit.doc.id}`)
+          .join("\n\n")
+      : "（本地知识库没有足够匹配的文档）";
+    return [
+      "你是 QABot，通过 OpenCode Server 回答用户问题。",
+      `当前识别意图：${intent.type}（${intent.reason}）`,
+      "需要代码时使用 Markdown 代码块并标注语言。",
+      "可参考的本地知识库摘录：",
+      knowledge,
+    ].join("\n");
   }
 
   private handleCommand(sessionId: string, content: string): string | null {
@@ -119,10 +147,12 @@ export class QABot {
           "- `/pin` / `/unpin` 置顶当前会话",
         ].join("\n");
       case "/list":
-        return this.sessions
-          .list()
-          .map((item) => `${item.pinned ? "[置顶] " : ""}${item.id.slice(0, 8)}  ${item.title}`)
-          .join("\n") || "还没有会话。";
+        return (
+          this.sessions
+            .list()
+            .map((item) => `${item.pinned ? "[置顶] " : ""}${item.id.slice(0, 8)}  ${item.title}`)
+            .join("\n") || "还没有会话。"
+        );
       case "/create":
         return `已创建会话 ${this.sessions.create(rest.join(" ") || "新对话").id}`;
       case "/switch":
@@ -138,77 +168,6 @@ export class QABot {
         return "已取消置顶。";
       default:
         return `未知命令 ${cmd}，输入 /help 查看帮助。`;
-    }
-  }
-
-  private clarifyPrompt(content: string, intent: IntentResult): string {
-    const slot = intent.missing?.[0] ?? "goal";
-    if (slot === "question") return "我在听。请直接描述你的问题，例如「OpenCode 怎么配置模型」。";
-    return `你提到了「${content}」，但信息还不够。请补充你想完成的目标，以及期望的输出（文档说明 / 代码 / 排错）。`;
-  }
-
-  private async composeAnswer(
-    content: string,
-    intent: IntentResult,
-    _history: Message[],
-  ): Promise<string> {
-    if (intent.type === "greeting") {
-      return "你好，我是 QABot。可以直接问 OpenCode / 知识库问题，也可以说「帮我写一个 React 组件」。左侧可以管理会话。";
-    }
-
-    if (intent.type === "codegen" || intent.type === "repair") {
-      const generated = this.codegen.generate({ prompt: content });
-      const issues = this.codegen.validate(generated.code);
-      const extra = issues.length ? `\n\n静态检查：${issues.join("；")}` : "\n\n静态检查：括号配对通过。";
-      return `${generated.notes}\n\n\`\`\`${generated.language}\n${generated.code}\`\`\`${extra}`;
-    }
-
-    const hits = this.knowledge.search(content);
-    if (hits.length > 0) {
-      const blocks = hits.map(
-        (hit, index) =>
-          `### ${index + 1}. ${hit.doc.title}\n${hit.snippet}\n\n来源：\`${hit.doc.id}\``,
-      );
-      return `我根据知识库检索到以下内容：\n\n${blocks.join("\n\n")}\n\n如需更具体的步骤，可以继续追问某一个来源。`;
-    }
-
-    if (intent.type === "knowledge") {
-      return "知识库里没有足够匹配的文档。可以把问题写得更具体，或把 Markdown 文档放到 `qabot/knowledge/` 后重试。";
-    }
-
-    return "我可以帮你做知识问答、代码生成和简单排错。试试问「QABot 怎么用」或「帮我写一个计数器组件」。";
-  }
-
-  private async *streamAnswer(
-    full: string,
-    history: Message[],
-    intent: IntentResult,
-  ): AsyncGenerator<string> {
-    if (!this.llm.enabled) {
-      for await (const chunk of chunkText(full)) {
-        yield chunk.text;
-      }
-      return;
-    }
-
-    const system = [
-      "你是 QABot，OpenCode 智能问答机器人的 Web 助手。",
-      "优先依据用户消息和已给出的本地检索结果回答。",
-      "需要代码时使用 Markdown 代码块并标注语言。",
-      `当前识别意图：${intent.type}（${intent.reason}）`,
-    ].join("\n");
-
-    try {
-      for await (const chunk of this.llm.stream(
-        history.map((item) => ({ role: item.role, content: item.content })),
-        system,
-      )) {
-        yield chunk.text;
-      }
-    } catch {
-      for await (const chunk of chunkText(full)) {
-        yield chunk.text;
-      }
     }
   }
 }

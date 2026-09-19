@@ -23,7 +23,13 @@ npm run dev
 
 浏览器打开 `http://127.0.0.1:8080`。
 
-未配置 `GEMINI_API_KEY` 时走本地规则 + 知识库检索，界面与 SSE 流程仍可完整体验。
+对话会转发到本机 `opencode serve`（默认 `http://127.0.0.1:4096`）：
+
+```bash
+opencode serve --hostname 127.0.0.1 --port 4096
+```
+
+可用 `OPENCODE_BASE_URL`、`OPENCODE_SERVER_USERNAME`、`OPENCODE_SERVER_PASSWORD` 覆盖。
 
 ## 目录
 
@@ -32,7 +38,7 @@ qabot/
 ├── src/index.ts                 # 入口：装配数据层 / 服务层 / Web
 ├── src/core/qabot.ts            # QABot 主流程与斜杠命令
 ├── src/data/                    # SQLite + SessionManager
-├── src/services/                # 意图、知识库、代码生成、热加载、LLM
+├── src/services/                # 意图、知识库、热加载、OpenCode HTTP 客户端
 ├── src/web/server.ts            # Fastify + CORS + SSE + 静态资源
 └── src/web/public/              # 聊天界面（HTML/CSS/JS）
 ```
