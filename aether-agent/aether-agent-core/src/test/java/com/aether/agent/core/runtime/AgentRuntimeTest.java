@@ -50,6 +50,31 @@ class AgentRuntimeTest {
     }
 
     @Test
+    void rejectsInvalidToolInputBeforeExecutionAndCanRecover() {
+        Queue<String> responses = new ArrayDeque<>();
+        responses.add("{\"action\":\"tool\",\"tool\":\"calculator\","
+            + "\"input\":{\"operation\":\"multiply\",\"a\":\"six\",\"b\":7}}");
+        responses.add("{\"action\":\"final\",\"answer\":\"Input corrected\"}");
+
+        AgentResult result = new AgentRuntime(prompt -> responses.remove(), tools, mapper)
+            .run("Multiply six by seven");
+
+        assertEquals(AgentState.COMPLETED, result.state());
+        assertTrue(result.trace().stream().anyMatch(line -> line.contains("invalid numeric field: a")));
+    }
+
+    @Test
+    void toolSchemaIsIncludedInModelPrompt() {
+        AgentRuntime runtime = new AgentRuntime(prompt -> {
+            assertTrue(prompt.contains("\"required\": [\"operation\", \"a\", \"b\"]"));
+            assertTrue(prompt.contains("\"additionalProperties\": false"));
+            return "{\"action\":\"final\",\"answer\":\"ok\"}";
+        }, tools, mapper);
+
+        assertEquals(AgentState.COMPLETED, runtime.run("test schema").state());
+    }
+
+    @Test
     void feedsToolFailureBackAndCanRecover() {
         Queue<String> responses = new ArrayDeque<>();
         responses.add("{\"action\":\"tool\",\"tool\":\"calculator\","
