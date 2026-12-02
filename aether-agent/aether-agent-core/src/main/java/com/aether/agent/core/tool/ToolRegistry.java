@@ -1,6 +1,7 @@
 package com.aether.agent.core.tool;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -17,16 +18,10 @@ public class ToolRegistry {
     }
 
     public AgentTool get(String name) {
-        return tools.get(name);
+        return name == null ? null : tools.get(name);
     }
 
     public Collection<AgentTool> all() {
-        return ListCopy.copyOf(tools.values());
-    }
-
-    private static final class ListCopy {
-        private static <T> java.util.List<T> copyOf(Collection<T> values) {
-            return java.util.List.copyOf(values);
-        }
+        return List.copyOf(tools.values());
     }
 }
