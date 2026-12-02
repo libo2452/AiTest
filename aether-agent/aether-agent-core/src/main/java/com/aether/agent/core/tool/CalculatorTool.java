@@ -12,11 +12,47 @@ public class CalculatorTool implements AgentTool {
 
     @Override public String name() { return "calculator"; }
     @Override public String description() {
-        return "Performs basic arithmetic. Input JSON: {\"operation\":\"add|subtract|multiply|divide\",\"a\":number,\"b\":number}.";
+        return "Performs basic arithmetic.";
+    }
+
+    @Override
+    public String inputSchema() {
+        return """
+            {
+              "type": "object",
+              "properties": {
+                "operation": {"type": "string", "enum": ["add", "subtract", "multiply", "divide"]},
+                "a": {"type": "number"},
+                "b": {"type": "number"}
+              },
+              "required": ["operation", "a", "b"],
+              "additionalProperties": false
+            }
+            """.trim();
+    }
+
+    @Override
+    public void validateInput(JsonNode input) {
+        AgentTool.super.validateInput(input);
+        requiredText(input, "operation");
+        requiredNumber(input, "a");
+        requiredNumber(input, "b");
+        String operation = input.get("operation").asText();
+        if (!java.util.Set.of("add", "subtract", "multiply", "divide").contains(operation)) {
+            throw new IllegalArgumentException("Unsupported operation: " + operation);
+        }
+        var fields = input.fieldNames();
+        while (fields.hasNext()) {
+            String field = fields.next();
+            if (!java.util.Set.of("operation", "a", "b").contains(field)) {
+                throw new IllegalArgumentException("Unknown calculator input field: " + field);
+            }
+        }
     }
 
     @Override
     public JsonNode execute(JsonNode input) {
+        validateInput(input);
         String operation = requiredText(input, "operation");
         double a = requiredNumber(input, "a");
         double b = requiredNumber(input, "b");
@@ -35,14 +71,14 @@ public class CalculatorTool implements AgentTool {
 
     private static String requiredText(JsonNode node, String field) {
         if (node == null || !node.hasNonNull(field) || !node.get(field).isTextual()) {
-            throw new IllegalArgumentException("Missing text field: " + field);
+            throw new IllegalArgumentException("Missing or invalid text field: " + field);
         }
         return node.get(field).asText();
     }
 
     private static double requiredNumber(JsonNode node, String field) {
         if (node == null || !node.has(field) || !node.get(field).isNumber()) {
-            throw new IllegalArgumentException("Missing numeric field: " + field);
+            throw new IllegalArgumentException("Missing or invalid numeric field: " + field);
         }
         return node.get(field).asDouble();
     }
