@@ -24,7 +24,7 @@ chatRoutes.post("/chat", async c => {
  const agent = agents.get(parsed.data.agentId); messages.add(String(session.id), "user", parsed.data.message);
  const run = runs.start(String(session.id), agent.id); events.add("run.started", { agentId: agent.id }, String(session.id), run.id);
  try { let context = ""; try { context = await retrieveContext(userId, parsed.data.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
- const result = await runtime.run(agent, parsed.data.message, history, context); messages.add(String(session.id), "assistant", result.content, { runId: run.id });
+ const result = await runtime.run(agent, parsed.data.message, history, context, event => events.add(event.type, event, String(session.id), run.id)); messages.add(String(session.id), "assistant", result.content, { runId: run.id });
  runs.finish(run.id, result); events.add("run.completed", result, String(session.id), run.id); return c.json({ sessionId: session.id, agentId: agent.id, ...result });
  } catch (error) { const message = error instanceof Error ? error.message : "Agent execution failed"; runs.fail(run.id, message); events.add("run.failed", { error: message }, String(session.id), run.id); return c.json({ sessionId: session.id, error: message }, 502); }
 });
@@ -42,7 +42,7 @@ chatRoutes.post("/chat/stream", async c => {
   const send = (value: unknown) => { if (!aborter.signal.aborted) controller.enqueue(encoder.encode("data: " + JSON.stringify(value) + "\n\n")); };
   void (async () => { send({ type: "session", sessionId, agentId: agent.id, runId: run.id });
    try { let context = ""; try { context = await retrieveContext(userId, parsed.data.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
-    const result = await runtime.runStream(agent, parsed.data.message, history, context, aborter.signal, content => send({ type: "delta", content }));
+    const result = await runtime.runStream(agent, parsed.data.message, history, context, aborter.signal, content => send({ type: "delta", content }), event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); });
     messages.add(sessionId, "assistant", result.content, { runId: run.id }); runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id); send({ type: "done", result });
    } catch (error) { if (aborter.signal.aborted || (error instanceof Error && error.name === "AbortError")) { runs.fail(run.id, "Generation cancelled"); events.add("run.cancelled", {}, sessionId, run.id); }
     else { const message = error instanceof Error ? error.message : "Agent execution failed"; runs.fail(run.id, message); events.add("run.failed", { error: message }, sessionId, run.id); send({ type: "error", error: message }); }
