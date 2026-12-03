@@ -1,0 +1,25 @@
+id: test-incident-workflow
+name: Test environment incident diagnosis
+trigger:
+  intents:
+    - test_incident
+context:
+  environment: test
+steps:
+  - id: query-config
+    type: plugin
+    capability: config.query
+  - id: search-logs
+    type: plugin
+    capability: log.search
+  - id: inspect-source
+    type: plugin
+    capability: git.source
+  - id: apply-diagnosis-guide
+    type: skill
+    skill: incident/test-incident
+  - id: summarize
+    type: agent
+    agent: test-incident
+output:
+  format: incident-report

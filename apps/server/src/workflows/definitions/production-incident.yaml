@@ -1,0 +1,28 @@
+id: production-incident-workflow
+name: Production trace diagnosis (read only)
+trigger:
+  intents:
+    - prod_incident
+context:
+  environment: production
+steps:
+  - id: query-trace
+    type: plugin
+    capability: trace.query
+  - id: search-logs
+    type: plugin
+    capability: log.search
+  - id: inspect-deployed-source
+    type: plugin
+    capability: git.source
+  - id: query-config-snapshot
+    type: plugin
+    capability: config.query
+  - id: apply-diagnosis-guide
+    type: skill
+    skill: incident/production-incident
+  - id: summarize
+    type: agent
+    agent: production-incident
+output:
+  format: evidence-based-incident-report
