@@ -25,6 +25,21 @@ pnpm dev
 
 - Web console: http://localhost:5173
 - API health: http://localhost:8787/api/health
+- Agent chat: `POST http://localhost:8787/api/chat`
+
+## Configure a model
+
+Set `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` in `.env`. `AI_BASE_URL` should be the OpenAI-compatible API base URL (for example, a provider URL ending in `/v1`).
+
+Send a message:
+
+```bash
+curl -X POST http://localhost:8787/api/chat \\
+  -H 'Content-Type: application/json' \\
+  -d '{"message":"计算 19 乘以 23"}'
+```
+
+The default `assistant` Agent can call the built-in `calculator` tool. Agent execution is bounded by its `maxSteps` setting.
 
 ## Development milestones
 
