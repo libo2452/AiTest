@@ -12,6 +12,19 @@ pnpm dev
 ```
 Web http://localhost:5173 · API http://localhost:8787/api/health. Configure AI_BASE_URL, AI_API_KEY, AI_MODEL and separate EMBEDDING_BASE_URL, EMBEDDING_API_KEY, EMBEDDING_MODEL.
 
+### Multiple chat models
+
+The legacy AI_BASE_URL / AI_API_KEY / AI_MODEL settings remain supported. To configure multiple OpenAI-compatible chat models, define AI_MODELS_JSON in the repository-root .env. Each profile references an environment variable for its secret; never put API keys directly in the JSON:
+
+```dotenv
+AI_MODELS_JSON=[{"id":"provider-a","name":"Provider A","baseUrl":"https://api.example.com/v1","apiKeyEnv":"PROVIDER_A_API_KEY","model":"chat-model-a"},{"id":"provider-b","name":"Provider B","baseUrl":"https://other.example.com/v1","apiKeyEnv":"PROVIDER_B_API_KEY","model":"chat-model-b"}]
+PROVIDER_A_API_KEY=replace-me
+PROVIDER_B_API_KEY=replace-me
+AI_DEFAULT_MODEL=provider-a
+```
+
+Restart the server after editing .env. In Settings, select a configured model, test it, then set it as the default. The selected default is stored in SQLite; API keys remain in environment variables.
+
 ## Production
 ```bash
 cp .env.example .env
