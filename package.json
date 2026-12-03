@@ -3,12 +3,14 @@
   "private": true,
   "version": "0.2.0",
   "packageManager": "pnpm@10.12.1",
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "pnpm --parallel --filter @aether/server --filter @aether/web dev",
-    "build": "pnpm --recursive build",
-    "typecheck": "pnpm --recursive typecheck",
-    "test": "pnpm --recursive test"
+    "build": "pnpm --filter @aether/web build && pnpm --filter @aether/server typecheck",
+    "typecheck": "pnpm --filter @aether/web typecheck && pnpm --filter @aether/server typecheck",
+    "test": "pnpm --filter @aether/server test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
