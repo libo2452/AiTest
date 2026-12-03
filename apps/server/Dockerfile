@@ -7,6 +7,7 @@ COPY packages/shared/package.json packages/shared/package.json
 RUN pnpm install --no-frozen-lockfile
 COPY packages/shared packages/shared
 COPY apps/server apps/server
+COPY skills skills
 RUN pnpm --filter @aether/server build
 ENV NODE_ENV=production
 EXPOSE 8787

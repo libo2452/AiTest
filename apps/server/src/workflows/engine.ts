@@ -1,0 +1,35 @@
+import type { PluginRegistry } from "../plugins/registry.js";
+import type { SkillLoader } from "../plugins/skill-loader.js";
+import type { WorkflowDefinition, WorkflowStep } from "./types.js";
+import type { PluginContext } from "../plugins/types.js";
+export interface WorkflowStepResult { stepId: string; type: WorkflowStep["type"]; status: "completed" | "failed"; output?: unknown; error?: string; }
+export interface WorkflowExecutionResult { workflowId: string; status: "completed" | "partial" | "failed"; steps: WorkflowStepResult[]; outputs: Record<string, unknown>; finalOutput?: unknown; }
+export interface WorkflowExecutionOptions {
+ plugins: PluginRegistry; skills: SkillLoader; context: PluginContext; signal?: AbortSignal;
+ agentExecutor: (agentId: string, values: Record<string, unknown>) => Promise<unknown>;
+ onEvent?: (event: { type: string; workflowId: string; stepId?: string; status?: string; durationMs?: number; error?: string }) => void;
+}
+export class WorkflowEngine {
+ async execute(definition: WorkflowDefinition, message: string, options: WorkflowExecutionOptions): Promise<WorkflowExecutionResult> {
+  const outputs: Record<string, unknown> = {}, steps: WorkflowStepResult[] = []; let finalOutput: unknown;
+  for (const step of definition.steps) {
+   if (options.signal?.aborted) throw new DOMException("Workflow execution stopped", "AbortError");
+   const startedAt = Date.now(); options.onEvent?.({ type: "workflow.step.started", workflowId: definition.id, stepId: step.id });
+   try {
+    let output: unknown;
+    if (step.type === "plugin") { if (!step.capability) throw new Error("Plugin step requires a capability"); output = await options.plugins.execute(step.capability, { message, context: options.context, previous: outputs }, options.context); }
+    else if (step.type === "skill") { if (!step.skill) throw new Error("Skill step requires a skill id"); output = await options.skills.load(step.skill); }
+    else { if (!step.agent) throw new Error("Agent step requires an agent id"); output = await options.agentExecutor(step.agent, { message, context: options.context, outputs }); finalOutput = output; }
+    outputs[step.id] = output; steps.push({ stepId: step.id, type: step.type, status: "completed", output });
+    options.onEvent?.({ type: "workflow.step.completed", workflowId: definition.id, stepId: step.id, status: "completed", durationMs: Date.now() - startedAt });
+   } catch (error) {
+    if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    const reason = error instanceof Error ? error.message : "Workflow step failed"; steps.push({ stepId: step.id, type: step.type, status: "failed", error: reason }); outputs[step.id] = { error: reason };
+    options.onEvent?.({ type: "workflow.step.failed", workflowId: definition.id, stepId: step.id, status: "failed", durationMs: Date.now() - startedAt, error: reason });
+    if (step.onError !== "continue") return { workflowId: definition.id, status: "failed", steps, outputs };
+   }
+  }
+  const failed = steps.some(step => step.status === "failed");
+  return { workflowId: definition.id, status: failed ? "partial" : "completed", steps, outputs, ...(finalOutput === undefined ? {} : { finalOutput }) };
+ }
+}

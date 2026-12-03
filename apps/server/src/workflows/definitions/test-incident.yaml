@@ -9,15 +9,24 @@ steps:
   - id: query-config
     type: plugin
     capability: config.query
+    onError: continue
   - id: search-logs
     type: plugin
     capability: log.search
+    onError: continue
   - id: inspect-source
     type: plugin
     capability: git.source
+    onError: continue
   - id: apply-diagnosis-guide
     type: skill
     skill: incident/test-incident
+  - id: apply-springboot-guide
+    type: skill
+    skill: java/springboot-diagnosis
+  - id: apply-log-guide
+    type: skill
+    skill: logging/log-analysis
   - id: summarize
     type: agent
     agent: test-incident
