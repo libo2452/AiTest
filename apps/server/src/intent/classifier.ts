@@ -12,7 +12,7 @@ export class IntentClassifier {
  classify(message: NormalizedMessage): IntentResult {
   const text = message.text;
   const sourceEnvironment = String(message.metadata.environment ?? "").toLowerCase();
-  const environment = /prod|production|生产/.test(sourceEnvironment) ? "production" : /test|测试/.test(sourceEnvironment) ? "test" : /stage|预发/.test(sourceEnvironment) ? "staging" : undefined;
+  const environment: "production" | "test" | "staging" | undefined = /prod|production|生产/.test(sourceEnvironment) ? "production" : /test|测试/.test(sourceEnvironment) ? "test" : /stage|预发/.test(sourceEnvironment) ? "staging" : undefined;
   const traceId = text.match(TRACE_ID)?.[0] ?? (typeof message.metadata.traceId === "string" ? message.metadata.traceId : undefined);
   let selected: IntentRule | undefined;
   for (const rule of rules) if (rule.patterns.every(pattern => pattern.test(text))) { selected = rule; break; }
