@@ -8,8 +8,15 @@ export class OpenAICompatibleProvider implements ModelProvider {
   ) {}
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
-    if (!this.baseUrl || !this.apiKey || !this.model) {
-      throw new Error("AI_BASE_URL, AI_API_KEY and AI_MODEL must be configured");
+    const missing = [
+      ["AI_BASE_URL", this.baseUrl],
+      ["AI_API_KEY", this.apiKey],
+      ["AI_MODEL", this.model],
+    ].filter(([, value]) => !String(value ?? "").trim()).map(([name]) => name);
+    if (missing.length) {
+      throw new Error(
+        `Missing model configuration: ${missing.join(", ")}. Put these values in the repository-root .env file (next to package.json), then restart pnpm dev.`,
+      );
     }
 
     const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {

@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./config/env.js";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { chatRoutes } from "./routes/chat.js";
