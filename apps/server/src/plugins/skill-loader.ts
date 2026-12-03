@@ -1,9 +1,11 @@
 import { mkdir,readdir,readFile,writeFile } from "node:fs/promises";
-import { join,resolve,sep } from "node:path";
+import { join,resolve,sep,dirname } from "node:path";
 import { parse } from "yaml";
+import { unzipSync } from "fflate";
 export interface SkillDocument{id:string;path:string;content:string;name?:string;description?:string;capabilities?:string[];}
+export interface SkillImportResult{created:string[];updated:string[];skipped:string[];files:number;}
 function validateId(id:string){if(!/^[a-z0-9][a-z0-9-_/]*$/i.test(id)||id.split("/").includes(".."))throw new Error("Invalid skill id");return id;}
-function parseMetadata(content:string){const match=content.match(/^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/);if(!match)throw new Error("SKILL.md must start with YAML frontmatter");const data=parse(match[1]) as Record<string,unknown>;if(typeof data?.name!=="string"||typeof data?.description!=="string")throw new Error("Skill frontmatter requires name and description");const capabilities=Array.isArray(data.capabilities)?data.capabilities.filter((value):value is string=>typeof value==="string"):[];if(Array.isArray(data.capabilities)&&capabilities.length!==data.capabilities.length)throw new Error("Skill capabilities must be strings");return{name:data.name,description:data.description,capabilities};}
+function parseMetadata(content:string){const match=content.match(/^---\\s*\\n([\\s\\S]*?)\\n---\\s*(?:\\n|$)/);if(!match)throw new Error("SKILL.md must start with YAML frontmatter");const data=parse(match[1]) as Record<string,unknown>;if(typeof data?.name!=="string"||typeof data?.description!=="string")throw new Error("Skill frontmatter requires name and description");const capabilities=Array.isArray(data.capabilities)?data.capabilities.filter((value):value is string=>typeof value==="string"):[];if(Array.isArray(data.capabilities)&&capabilities.length!==data.capabilities.length)throw new Error("Skill capabilities must be strings");return{name:data.name,description:data.description,capabilities};}
 export class SkillLoader{
  constructor(private root:string){}
  async load(id:string):Promise<SkillDocument>{validateId(id);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");const content=await readFile(path,"utf8");return{id,path,content,...parseMetadata(content)};}
@@ -14,4 +16,25 @@ export class SkillLoader{
   await walk(this.root);return found.sort((a,b)=>a.id.localeCompare(b.id));
  }
  async save(id:string,content:string):Promise<SkillDocument>{validateId(id);if(content.length>100_000)throw new Error("Skill content exceeds 100 KB");parseMetadata(content);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await mkdir(resolve(this.root,id),{recursive:true});await writeFile(path,content,"utf8");return this.load(id);}
+ async importZip(data:Uint8Array,conflict:"skip"|"overwrite"="skip"):Promise<SkillImportResult>{
+  if(data.byteLength===0||data.byteLength>5*1024*1024)throw new Error("ZIP must be between 1 byte and 5 MB");
+  const archive=unzipSync(data);const names=Object.keys(archive);if(names.length>500)throw new Error("ZIP contains more than 500 entries");
+  const files=new Map<string,Uint8Array>();let total=0;
+  for(const raw of names){if(raw.endsWith("/"))continue;const name=raw.replace(/\\\\/g,"/");if(name.startsWith("/")||name.includes("\\0")||name.split("/").some(p=>p===".."||p==="."))throw new Error("ZIP contains an unsafe path");if(name.split("/").includes("__MACOSX")||name.endsWith("/.DS_Store")||name===".DS_Store")continue;const bytes=archive[raw]!;total+=bytes.byteLength;if(bytes.byteLength>1024*1024||total>20*1024*1024)throw new Error("ZIP expanded size exceeds the 20 MB limit");files.set(name,bytes);}
+  const skillDirs=new Set<string>();
+  for(const name of files.keys())if(name.endsWith("/SKILL.md")||name==="SKILL.md")skillDirs.add(dirname(name)==="."?"":dirname(name));
+  if(skillDirs.size===0)throw new Error("ZIP must contain at least one <skill-directory>/SKILL.md");
+  const normalized=new Map<string,string>();
+  for(const dir of skillDirs){const parts=dir.split("/").filter(Boolean);if(parts[0]==="skills")parts.shift();const id=validateId(parts.join("/"));if(!id)throw new Error("Each SKILL.md must be inside a named skill directory");normalized.set(dir,id);}
+  const importFiles:Array<{path:string;bytes:Uint8Array;id:string}>=[];
+  for(const [name,bytes] of files){let matched:string|undefined;for(const dir of skillDirs){const prefix=dir?dir+"/":"";if(name.startsWith(prefix)&&name!==dir+"/"&&(!matched||dir.length>matched.length))matched=dir;}
+   if(matched===undefined)throw new Error("ZIP contains files outside Skill directories");
+   const id=normalized.get(matched)!;const relative=matched?name.slice(matched.length+1):name;if(!relative||relative.startsWith("/")||relative.split("/").some(p=>!p||p===".."||p==="."))throw new Error("ZIP contains an unsafe Skill file path");
+   if(relative==="SKILL.md"){const content=new TextDecoder("utf-8",{fatal:true}).decode(bytes);if(content.length>100_000)throw new Error("SKILL.md exceeds 100 KB");parseMetadata(content);}
+   importFiles.push({path:join(id,relative),bytes,id});
+  }
+  const ids=[...new Set(normalized.values())];const existing=new Set(await this.list());const created=ids.filter(id=>!existing.has(id));const updated=ids.filter(id=>existing.has(id)&&conflict==="overwrite");const skipped=ids.filter(id=>existing.has(id)&&conflict==="skip");const allowed=new Set([...created,...updated]);
+  let written=0;for(const file of importFiles){if(!allowed.has(file.id))continue;const target=resolve(this.root,file.path);if(!target.startsWith(resolve(this.root)+sep))throw new Error("Invalid Skill file path");await mkdir(dirname(target),{recursive:true});await writeFile(target,file.bytes);written++;}
+  return{created,updated,skipped,files:written};
+ }
 }

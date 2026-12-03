@@ -3,17 +3,17 @@ import assert from "node:assert/strict";
 import { mkdtemp,rm,readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zipSync,strToU8 } from "fflate";
 import { SkillLoader } from "./skill-loader.js";
 test("creates and loads a Skill with validated frontmatter and capability grants",async()=>{
  const root=await mkdtemp(join(tmpdir(),"aether-skills-"));
- try {
-  const loader=new SkillLoader(root);
-  const skill=await loader.save("demo/example","---\nname: example\ndescription: A test skill\ncapabilities:\n  - log.search\n---\n# Example\n");
-  assert.equal(skill.name,"example");
-  assert.deepEqual(skill.capabilities,["log.search"]);
-  assert.deepEqual((await loader.listDetailed())[0]?.capabilities,["log.search"]);
-  assert.deepEqual(await loader.list(),["demo/example"]);
-  assert.match(await readFile(skill.path,"utf8"),/# Example/);
-  await assert.rejects(()=>loader.save("../escape","---\nname: x\ndescription: y\n---\n"),/Invalid skill id/);
- } finally { await rm(root,{recursive:true,force:true}); }
+ try {const loader=new SkillLoader(root);const skill=await loader.save("demo/example","---\nname: example\ndescription: A test skill\ncapabilities:\n  - log.search\n---\n# Example\n");assert.equal(skill.name,"example");assert.deepEqual(skill.capabilities,["log.search"]);assert.deepEqual((await loader.listDetailed())[0]?.capabilities,["log.search"]);assert.deepEqual(await loader.list(),["demo/example"]);assert.match(await readFile(skill.path,"utf8"),/# Example/);await assert.rejects(()=>loader.save("../escape","---\nname: x\ndescription: y\n---\n"),/Invalid skill id/);} finally {await rm(root,{recursive:true,force:true});}
+});
+test("imports nested Skill directories from ZIP and skips existing Skills by default",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"aether-skills-"));
+ try {const loader=new SkillLoader(root);const zip=zipSync({"skills/team/oncall/SKILL.md":strToU8("---\nname: oncall\ndescription: On-call guide\n---\n# On call"),"skills/team/oncall/references/runbook.md":strToU8("runbook"),"skills/java/review/SKILL.md":strToU8("---\nname: review\ndescription: Review guide\n---\n# Review")});const first=await loader.importZip(zip);assert.deepEqual(first.created.sort(),["java/review","team/oncall"]);assert.equal(first.files,3);assert.equal(await readFile(join(root,"team/oncall/references/runbook.md"),"utf8"),"runbook");const second=await loader.importZip(zip);assert.deepEqual(second.skipped.sort(),["java/review","team/oncall"]);assert.equal(second.files,0);}finally{await rm(root,{recursive:true,force:true});}
+});
+test("rejects ZIP traversal and invalid Skill frontmatter without writing",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"aether-skills-"));
+ try {const loader=new SkillLoader(root);const traversal=zipSync({"../escape/SKILL.md":strToU8("---\nname: x\ndescription: y\n---\n")});await assert.rejects(()=>loader.importZip(traversal),/unsafe path/);const invalid=zipSync({"bad/SKILL.md":strToU8("# no frontmatter")});await assert.rejects(()=>loader.importZip(invalid),/frontmatter/);assert.deepEqual(await loader.list(),[]);}finally{await rm(root,{recursive:true,force:true});}
 });
