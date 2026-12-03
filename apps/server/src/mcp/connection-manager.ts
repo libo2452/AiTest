@@ -45,7 +45,7 @@ export class McpConnectionManager {
   if(!entry.tools.some(tool=>tool.name===toolName))throw new Error("Unknown MCP tool: "+toolName);
   if(context.environment==="production"&&!(entry.config.productionReadOnlyTools??[]).includes(toolName))throw new Error("Production policy denied MCP tool: "+toolName);
   const started=Date.now();let status="success",failure:string|null=null;
-  try{const result=await entry.client.callTool({name:toolName,arguments:args&&typeof args==="object"?args as Record<string,unknown>:{}});if(result.isError)throw new Error(result.content.map(item=>item.type==="text"?item.text:"").join("\n")||"MCP tool returned an error");return result;}
+  try{const result=await entry.client.callTool({name:toolName,arguments:args&&typeof args==="object"?args as Record<string,unknown>:{}});if(result.isError){const parts=result.content as Array<{type?:string;text?:string}>;throw new Error(parts.map(item=>item.type==="text"?item.text??"":"").join("\n")||"MCP tool returned an error");}return result;}
   catch(error){status="error";failure=error instanceof Error?error.message:"MCP tool call failed";throw error;}
   finally{
    const redact=(value:unknown,key=""):unknown=>{if(/authorization|token|secret|password|api.?key|cookie/i.test(key))return"[REDACTED]";if(Array.isArray(value))return value.map(x=>redact(x));if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,redact(v,k)]));return value;};
