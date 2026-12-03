@@ -49,3 +49,4 @@ OAuth: create a GitHub OAuth App with callback http://localhost:8787/api/auth/gi
 Security note: MVP, not hardened public multi-tenant software. Apply ownership checks to all future resources, restrict Chroma network access, protect webhook token, use TLS and back up persistent volumes. Knowledge import currently accepts text, not PDF/DOCX; automatic memory extraction and richer channel integrations are future work.
 
 Verification: pnpm typecheck && pnpm test && pnpm build
+\n\n### MVP-013：多步骤任务规划与执行\n- `POST /api/tasks` 根据目标生成 2–8 个步骤并持久化\n- `POST /api/tasks/:id/execute` 按序执行未完成步骤\n- `POST /api/tasks/:id/retry` 从失败步骤继续\n- `GET /api/tasks`、`GET /api/tasks/:id` 查看任务和步骤状态\n- 管理台新增任务规划页面，查看计划、执行结果和失败原因\n
