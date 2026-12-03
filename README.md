@@ -1,47 +1,57 @@
 # Aether Agent
 
-A modular, multi-channel AI Agent platform built with TypeScript and Node.js.
+A modular personal AI Agent platform: TypeScript, Hono, React, SQLite and ChromaDB.
 
-## Requirements
+## Quick start
 
-- Node.js 24+
-- pnpm 10+
-
-## Start
+Requirements: Node.js 24+, pnpm 10+, Docker (for ChromaDB).
 
 ```bash
-pnpm install
 cp .env.example .env
+pnpm install
+docker compose up -d chroma
 pnpm dev
 ```
 
-- Web console: http://localhost:5173
-- API: http://localhost:8787/api/health
+Web: http://localhost:5173 · API: http://localhost:8787/api/health
 
-Configure an OpenAI-compatible model with `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL`.
+Configure your OpenAI-compatible chat endpoint using `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`. Configure embeddings separately with `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL`.
 
-## Milestones
+## MVP status
 
-- MVP-001/002: TypeScript monorepo, Agent Runtime, model provider and calculator tool.
-- MVP-003: SQLite persistence for sessions, messages, runs and events.
-- MVP-004: Web chat and operational views.
-- MVP-005: OAuth login and user isolation foundation.
-- MVP-006: ChromaDB vector adapter and embedding provider.
-- MVP-007: Long-term memory APIs and UI.
-- MVP-008: Knowledge base ingestion, retrieval and RAG.
-- MVP-009: Extensible webhook channel adapter.
-- MVP-010: Docker deployment, CI and operational documentation.
+- MVP-001/002: TypeScript monorepo, Agent Runtime, model provider and calculator.
+- MVP-003: SQLite sessions, messages, runs and event persistence.
+- MVP-004: Web chat and session/message/health views.
+- MVP-005: GitHub OAuth login and signed HttpOnly session cookie (single workspace; authorization scoping is not yet enforced across every endpoint).
+- MVP-006: replaceable VectorStore interface and ChromaDB adapter.
+- MVP-007: durable long-term memory CRUD and semantic search.
+- MVP-008: text knowledge ingestion, chunking, embedding, vector search and deletion.
+- MVP-009: generic authenticated webhook channel adapter.
+- MVP-010: Docker Compose, CI and deployment guidance.
 
-## Persistence and API
+## API
 
-SQLite uses Node 24's built-in `node:sqlite`; data defaults to `data/aether.db` (ignored by Git). Repository access is isolated under `apps/server/src/storage` so a different SQL backend can be introduced without coupling routes to SQL.
+- `POST /api/chat` body: `{ "message": "...", "agentId": "assistant", "sessionId": "optional" }`
+- `GET/POST /api/sessions`
+- `GET /api/sessions/:id/messages`
+- `GET /api/events?sessionId=...`
+- `GET /api/auth/me`, `GET /api/auth/github`, `POST /api/auth/logout`
+- `GET/POST/DELETE /api/memories`, `POST /api/memories/search`
+- `GET/POST/DELETE /api/knowledge/documents`, `POST /api/knowledge/search`
+- `POST /api/channels/webhook/:token` with `{ "text": "...", "userId": "...", "chatId": "..." }`
 
-- `POST /api/sessions` create a conversation
-- `GET /api/sessions` list conversations
-- `GET /api/sessions/:id/messages` list messages and runs
-- `POST /api/chat` send a message; optionally pass `sessionId`
-- `GET /api/events` inspect recent execution events
+## Storage adapters
 
-## Security
+SQL access is isolated in `storage`; the current implementation uses Node 24's built-in `node:sqlite`. Vector operations depend on `VectorStore`; ChromaDB is the first implementation. Both are replaceable behind these boundaries.
 
-OAuth configuration is optional for local development. Do not expose this server publicly until OAuth, HTTPS, a strong `SESSION_SECRET`, and production access controls are configured. The initial local mode is intentionally single-workspace; per-user authorization is a production prerequisite.
+## OAuth setup
+
+Create a GitHub OAuth App and set the callback URL to `http://localhost:8787/api/auth/github/callback`. Configure `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`, `SESSION_SECRET`, and `WEB_URL`. Use HTTPS in production. OAuth is optional for local development.
+
+## Deployment and security
+
+`docker compose up -d` starts the API, web app, and ChromaDB. Persist `./data` and Chroma's volume. Set all secrets through the deployment environment. Do not expose the initial release directly to the public internet: it is a single-workspace MVP and does not yet apply ownership checks to all records. Add a reverse proxy with TLS and enforce per-user authorization before multi-user production use.
+
+## Tests
+
+`pnpm typecheck && pnpm test && pnpm build`
