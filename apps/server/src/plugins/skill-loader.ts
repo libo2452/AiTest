@@ -4,6 +4,24 @@ import { parse } from "yaml";
 import { unzipSync } from "fflate";
 export interface SkillDocument{id:string;path:string;content:string;name?:string;description?:string;capabilities?:string[];}
 export interface SkillImportResult{created:string[];updated:string[];skipped:string[];files:number;}
+function validateZipDirectory(data:Uint8Array){
+ const view=new DataView(data.buffer,data.byteOffset,data.byteLength);let eocd=-1;
+ for(let i=data.byteLength-22;i>=Math.max(0,data.byteLength-65_557);i--){if(view.getUint32(i,true)===0x06054b50){eocd=i;break;}}
+ if(eocd<0)throw new Error("Invalid ZIP: end of central directory not found");
+ const count=view.getUint16(eocd+10,true),size=view.getUint32(eocd+12,true),offset=view.getUint32(eocd+16,true);
+ if(count>500||offset+size>eocd)throw new Error("Invalid ZIP directory or too many entries");
+ let cursor=offset,total=0;
+ for(let i=0;i<count;i++){
+  if(cursor+46>data.byteLength||view.getUint32(cursor,true)!==0x02014b50)throw new Error("Invalid ZIP central directory");
+  const flags=view.getUint16(cursor+8,true),method=view.getUint16(cursor+10,true),compressed=view.getUint32(cursor+20,true),expanded=view.getUint32(cursor+24,true),nameLength=view.getUint16(cursor+28,true),extraLength=view.getUint16(cursor+30,true),commentLength=view.getUint16(cursor+32,true),external=view.getUint32(cursor+38,true);
+  if((flags&1)!==0||![0,8].includes(method)||compressed===0xffffffff||expanded===0xffffffff)throw new Error("Encrypted, unsupported or ZIP64 entries are not accepted");
+  if(expanded>1024*1024)throw new Error("A ZIP entry exceeds the 1 MB limit");
+  total+=expanded;if(total>20*1024*1024)throw new Error("ZIP expanded size exceeds the 20 MB limit");
+  const unixMode=external>>>16;if((unixMode&0o170000)===0o120000)throw new Error("ZIP symlinks are not accepted");
+  cursor+=46+nameLength+extraLength+commentLength;
+ }
+ if(cursor>offset+size)throw new Error("Invalid ZIP central directory bounds");
+}
 function validateId(id:string){if(!/^[a-z0-9][a-z0-9-_/]*$/i.test(id)||id.split("/").includes(".."))throw new Error("Invalid skill id");return id;}
 function parseMetadata(content:string){const match=content.match(/^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/);if(!match)throw new Error("SKILL.md must start with YAML frontmatter");const data=parse(match[1]) as Record<string,unknown>;if(typeof data?.name!=="string"||typeof data?.description!=="string")throw new Error("Skill frontmatter requires name and description");const capabilities=Array.isArray(data.capabilities)?data.capabilities.filter((value):value is string=>typeof value==="string"):[];if(Array.isArray(data.capabilities)&&capabilities.length!==data.capabilities.length)throw new Error("Skill capabilities must be strings");return{name:data.name,description:data.description,capabilities};}
 export class SkillLoader{
@@ -18,7 +36,7 @@ export class SkillLoader{
  async save(id:string,content:string):Promise<SkillDocument>{validateId(id);if(content.length>100_000)throw new Error("Skill content exceeds 100 KB");parseMetadata(content);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await mkdir(resolve(this.root,id),{recursive:true});await writeFile(path,content,"utf8");return this.load(id);}
  async importZip(data:Uint8Array,conflict:"skip"|"overwrite"="skip"):Promise<SkillImportResult>{
   if(data.byteLength===0||data.byteLength>5*1024*1024)throw new Error("ZIP must be between 1 byte and 5 MB");
-  const archive=unzipSync(data);const names=Object.keys(archive);if(names.length>500)throw new Error("ZIP contains more than 500 entries");
+  validateZipDirectory(data);const archive=unzipSync(data);const names=Object.keys(archive);if(names.length>500)throw new Error("ZIP contains more than 500 entries");
   const files=new Map<string,Uint8Array>();let total=0;
   for(const raw of names){if(raw.endsWith("/"))continue;const name=raw.replace(/\\/g,"/");if(name.startsWith("/")||name.includes("\0")||name.split("/").some(p=>p===".."||p==="."))throw new Error("ZIP contains an unsafe path");if(name.split("/").includes("__MACOSX")||name.endsWith("/.DS_Store")||name===".DS_Store")continue;const bytes=archive[raw]!;total+=bytes.byteLength;if(bytes.byteLength>1024*1024||total>20*1024*1024)throw new Error("ZIP expanded size exceeds the 20 MB limit");files.set(name,bytes);}
   const skillDirs=new Set<string>();
