@@ -13,7 +13,7 @@ export function registerMcpPlugins(registry:PluginRegistry,manager:McpConnection
  for(const status of manager.listStatus()){
   if(status.status!=="connected")continue;
   for(const tool of manager.listTools(status.id)){
-   const plugin:PluginDefinition<{message:string},{content:unknown}>={id:"mcp-"+status.id+"-"+tool.name,name:status.name+" / "+tool.name,version:"1.0.0",description:tool.description??"MCP tool "+tool.name,type:"mcp",capabilities:[tool.capability],async execute(input,context:PluginContext){
+   const plugin:PluginDefinition<{message:string},unknown>={id:"mcp-"+status.id+"-"+tool.name,name:status.name+" / "+tool.name,version:"1.0.0",description:tool.description??"MCP tool "+tool.name,type:"mcp",capabilities:[tool.capability],async execute(input,context:PluginContext){
     const schema=tool.inputSchema??{},properties=(schema.properties&&typeof schema.properties==="object"?schema.properties:{}) as Record<string,unknown>,required=Array.isArray(schema.required)?schema.required as string[]:[],args:Record<string,unknown>={};
     for(const key of Object.keys(properties)){const value=extractValue(key,input.message);if(value!==undefined)args[key]=value;}
     const missing=required.filter(key=>args[key]===undefined);if(missing.length)throw new Error("MCP tool "+tool.name+" requires additional information: "+missing.join(", "));
