@@ -8,7 +8,7 @@ export async function buildCodexPluginFiles(skills:SkillLoader,configs:McpServer
    let url:string;try{const parsed=new URL(config.url);parsed.username="";parsed.password="";parsed.search="";parsed.hash="";url=parsed.toString();}catch{continue;}
    mcpServers[config.id]={type:"streamable-http",url,...(config.auth?.bearerTokenEnvVar?{extensions:{"com.openai":{auth:{type:"api_key",headerScheme:"bearer"}}}}:{})};
   }else if(config.transport==="stdio"&&config.command){
-   mcpServers[config.id]={type:"stdio",command:config.command,args:config.args??[],...(config.cwd?{cwd:config.cwd}:{}),...(config.envVars?.length?{env_vars:config.envVars}:{})};
+   mcpServers[config.id]={type:"stdio",command:config.command,args:config.args??[],...(config.cwd?{cwd:config.cwd}:{}),};
   }
  }
  files[root+"mcp.json"]=JSON.stringify({"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",mcpServers},null,2);

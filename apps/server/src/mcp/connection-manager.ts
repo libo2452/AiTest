@@ -8,7 +8,7 @@ type Entry={config:McpServerConfig;client:Client;status:McpServerStatus;tools:Di
 export class McpConnectionManager {
  private entries=new Map<string,Entry>();
  constructor(private configs:McpServerConfig[],private db:DatabaseSync){}
- listConfigs(){return this.configs.map(config=>({id:config.id,name:config.name,enabled:config.enabled,transport:config.transport,...(config.url?{url:config.url}:{}),...(config.command?{command:config.command}:{}),capabilities:config.capabilities??{},productionReadOnlyTools:config.productionReadOnlyTools??[],...(config.auth?.bearerTokenEnvVar?{auth:{bearerTokenEnvVar:config.auth.bearerTokenEnvVar}}:{}),...(config.envVars?{envVars:config.envVars}:{})}));}
+ listConfigs(){return this.configs.map(config=>{let safeUrl=config.url;if(safeUrl){try{const parsed=new URL(safeUrl);parsed.username="";parsed.password="";parsed.search="";parsed.hash="";safeUrl=parsed.toString();}catch{safeUrl="[invalid-url]";}}return{id:config.id,name:config.name,enabled:config.enabled,transport:config.transport,...(safeUrl?{url:safeUrl}:{}),...(config.command?{command:config.command}:{}),capabilities:config.capabilities??{},productionReadOnlyTools:config.productionReadOnlyTools??[],...(config.auth?.bearerTokenEnvVar?{auth:{bearerTokenEnvVar:config.auth.bearerTokenEnvVar}}:{}),...(config.envVars?{envVars:config.envVars}:{})};});}
  listStatus():McpServerStatus[]{return this.configs.map(config=>this.entries.get(config.id)?.status??{id:config.id,name:config.name,enabled:config.enabled,transport:config.transport,status:"disconnected",tools:0});}
  async connect(id:string):Promise<McpServerStatus>{
   const config=this.configs.find(x=>x.id===id);if(!config)throw new Error("Unknown MCP server: "+id);
@@ -53,5 +53,6 @@ export class McpConnectionManager {
   }
  }
  async callCapability(capability:string,args:unknown,context:McpCallContext){for(const entry of this.entries.values()){const tool=entry.tools.find(x=>x.capability===capability);if(tool)return this.callTool(entry.config.id,tool.name,args,context,capability);}throw new Error("No connected MCP tool provides capability: "+capability);}
+ recordExternalAudit(serverId:string,toolName:string,args:unknown,environment:string,status="success",error:string|null=null){const redact=(value:unknown,key=""):unknown=>{if(/authorization|token|secret|password|api.?key|cookie/i.test(key))return"[REDACTED]";if(Array.isArray(value))return value.map(x=>redact(x));if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,redact(v,k)]));return value;};this.db.prepare("INSERT INTO mcp_audit_logs(id,server_id,tool_name,capability,environment,arguments_json,status,duration_ms,error,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").run(crypto.randomUUID(),serverId,toolName,"codex.direct",environment,JSON.stringify(redact(args)),status,0,error,new Date().toISOString());}
  audit(limit=100){return this.db.prepare("SELECT id,server_id,tool_name,capability,environment,arguments_json,status,duration_ms,error,created_at FROM mcp_audit_logs ORDER BY created_at DESC LIMIT ?").all(Math.max(1,Math.min(500,Math.floor(limit))));}
 }
