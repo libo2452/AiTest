@@ -1,20 +1,41 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Aether Agent
 
-# Run and deploy your AI Studio app
+A modular, multi-channel AI Agent platform built with TypeScript and Node.js.
 
-This contains everything you need to run your app locally.
+## Stack
 
-View your app in AI Studio: https://ai.studio/apps/a0ce49ee-754e-4bf6-9736-ae376dc622dd
+- Node.js 24 + TypeScript + pnpm workspaces
+- Hono API server
+- React + Vite management console
+- SQLite for durable application data (next milestone)
+- ChromaDB behind a VectorStore adapter (later milestone)
 
-## Run Locally
+## Requirements
 
-**Prerequisites:**  Node.js
+- Node.js 24+
+- pnpm 10+
 
+## Start
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+pnpm install
+cp .env.example .env
+pnpm dev
+```
+
+- Web console: http://localhost:5173
+- API health: http://localhost:8787/api/health
+
+## Development milestones
+
+1. MVP-001: TypeScript monorepo and web/API foundation.
+2. MVP-002: Agent Runtime, model provider and tools.
+3. MVP-003: SQLite repositories and durable messages/events.
+4. MVP-004: Web chat and observability pages.
+5. MVP-005: OAuth/OIDC authentication and user isolation.
+6. MVP-006: ChromaDB VectorStore and embedding provider.
+7. MVP-007: Long-term memory and visual memory management.
+8. MVP-008: Knowledge bases, document ingestion and RAG.
+9. MVP-009: Extensible message channels (Web, Feishu, etc.).
+
+Java implementation is deprecated and is not part of the new runtime.

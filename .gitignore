@@ -1,8 +1,11 @@
 node_modules/
-build/
+.pnpm-store/
 dist/
 coverage/
+.env
+.env.*
+!.env.example
+data/
+uploads/
 .DS_Store
 *.log
-.env*
-!.env.example
