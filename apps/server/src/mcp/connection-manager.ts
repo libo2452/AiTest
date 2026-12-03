@@ -42,7 +42,9 @@ export class McpConnectionManager {
  listTools(id:string){const entry=this.entries.get(id);if(!entry||entry.status.status!=="connected")throw new Error("MCP server is not connected: "+id);return entry.tools;}
  async callTool(serverId:string,toolName:string,args:unknown,context:McpCallContext,capability?:string){
   const entry=this.entries.get(serverId);if(!entry||entry.status.status!=="connected")throw new Error("MCP server is not connected: "+serverId);
-  if(!entry.tools.some(tool=>tool.name===toolName))throw new Error("Unknown MCP tool: "+toolName);
+  const descriptor=entry.tools.find(tool=>tool.name===toolName);if(!descriptor)throw new Error("Unknown MCP tool: "+toolName);
+  const requiredCapability=capability??descriptor.capability;
+  if(requiredCapability.startsWith("log.")&&!context.authorizedCapabilities?.includes(requiredCapability))throw new Error("Log access denied: load the logging/log-analysis Skill before querying logs");
   if(context.environment==="production"&&!(entry.config.productionReadOnlyTools??[]).includes(toolName))throw new Error("Production policy denied MCP tool: "+toolName);
   const started=Date.now();let status="success",failure:string|null=null;
   try{const result=await entry.client.callTool({name:toolName,arguments:args&&typeof args==="object"?args as Record<string,unknown>:{}});if(result.isError){const parts=result.content as Array<{type?:string;text?:string}>;throw new Error(parts.map(item=>item.type==="text"?item.text??"":"").join("\n")||"MCP tool returned an error");}return result;}

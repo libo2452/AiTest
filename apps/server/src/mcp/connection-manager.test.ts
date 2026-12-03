@@ -13,12 +13,14 @@ test("stdio demo MCP connects, discovers tools, rejects direct log access and al
   const status=await manager.connect("demo-logs");
   assert.equal(status.status,"connected"); assert.equal(status.tools,2);
   const registry=new PluginRegistry(); assert.equal(registerMcpPlugins(registry,manager),2);
-  await assert.rejects(()=>registry.execute("log.search",{message:"7f3a9c2d1e4b5a6f"},{environment:"test",mode:"automatic"}),/load the logging.*Skill/);
+  const context={environment:"test" as const,mode:"automatic" as const};
+  await assert.rejects(()=>manager.callCapability("log.search",{query:"7f3a9c2d1e4b5a6f"},context),/load the logging.*Skill/);
+  await assert.rejects(()=>registry.execute("log.search",{message:"7f3a9c2d1e4b5a6f"},context),/load the logging.*Skill/);
   assert.equal((manager.audit(10) as unknown[]).length,0);
   const workflow=await new WorkflowEngine().execute({id:"skill-gated-log-query",name:"Skill gated log query",trigger:{intents:["test_incident"]},steps:[{id:"load-log-skill",type:"skill",skill:"logging/log-analysis"},{id:"search-logs",type:"plugin",capability:"log.search"},{id:"report",type:"agent",agent:"test"}]}, "7f3a9c2d1e4b5a6f",{
    plugins:registry,
    skills:{async load(id:string){return{id,capabilities:["log.search","log.record"],content:"Log analysis instructions"};}} as any,
-   context:{environment:"test",mode:"automatic"},
+   context,
    async agentExecutor(){return "report";}
   });
   assert.equal(workflow.status,"completed");
