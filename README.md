@@ -38,4 +38,4 @@ pnpm dev
 8. MVP-008: Knowledge bases, document ingestion and RAG.
 9. MVP-009: Extensible message channels (Web, Feishu, etc.).
 
-Java implementation is deprecated and is not part of the new runtime.
+The previous Java implementation has been removed from this branch; the TypeScript codebase is the active implementation.
