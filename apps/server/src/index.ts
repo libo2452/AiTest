@@ -2,6 +2,7 @@ import "dotenv/config";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import type { HealthResponse } from "@aether/shared";
+import { chatRoutes } from "./routes/chat.js";
 
 const app = new Hono();
 
@@ -14,6 +15,8 @@ app.get("/api/health", (c) => {
 
   return c.json(response);
 });
+
+app.route("/api", chatRoutes);
 
 const port = Number(process.env.PORT ?? 8787);
 
