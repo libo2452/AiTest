@@ -1,0 +1,5 @@
+import{Hono}from"hono";import{zipSync,strToU8}from"fflate";import{fileURLToPath}from"node:url";import{SkillLoader}from"../plugins/skill-loader.js";import{buildCodexPluginFiles}from"../plugins/codex-plugin-exporter.js";import{loadMcpServerConfigs}from"../mcp/config.js";
+const skills=new SkillLoader(fileURLToPath(new URL("../../../../skills/",import.meta.url)));
+export const pluginRoutes=new Hono();
+pluginRoutes.get("/plugins/codex/export",async c=>{try{return c.json({format:"agent-plugin",files:await buildCodexPluginFiles(skills,await loadMcpServerConfigs())});}catch(e){return c.json({error:e instanceof Error?e.message:"Plugin export failed"},500);}});
+pluginRoutes.get("/plugins/codex/export.zip",async c=>{try{const files=await buildCodexPluginFiles(skills,await loadMcpServerConfigs());const archive=zipSync(Object.fromEntries(Object.entries(files).map(([path,content])=>[path,strToU8(content)])));return new Response(archive,{headers:{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="aether-diagnostic-plugin.zip"',"Cache-Control":"no-store"}});}catch(e){return c.json({error:e instanceof Error?e.message:"Plugin export failed"},500);}});

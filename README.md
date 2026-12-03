@@ -1,31 +1,24 @@
-# Aether Agent · MVP-011
+# Aether Agent · MVP-012
 
 TypeScript + Hono + React + SQLite + ChromaDB modular AI Agent.
 
-## Local
-Requirements: Node.js 24+, pnpm 10+, Docker for ChromaDB.
+## MCP servers
+Copy config/mcp/servers.example.yaml to config/mcp/servers.yaml. Configure URLs and environment-variable-backed credentials. Aether supports Streamable HTTP and stdio, startup connection, reconnect, discovery, capability routing and redacted SQLite audits. Production tool calls are deny-by-default unless a tool is listed in productionReadOnlyTools.
+
+## Skills
+Project-level Skills live under skills/ as directories with SKILL.md. Use GET /api/skills to list, GET /api/skills/:id to read, POST /api/skills to create, and PUT /api/skills/:id to update. GET /api/skills/export/codex returns a Codex project Skill file map.
+
+## Codex
+Install Codex CLI on the Aether host and set CODEX_CLI_PATH if it is not on PATH. POST /api/agents/codex/execute runs a read-only Codex CLI task, stages selected Skills under .agents/skills, and creates temporary .codex/config.toml MCP entries. Only MCP tools in productionReadOnlyTools are exposed to Codex. The temporary workspace is removed after execution.
+
+Export a portable Codex Agent Plugin with GET /api/plugins/codex/export.zip. The archive includes plugin.json, mcp.json, Skills and a local marketplace entry. It never contains credentials; configure authentication after installation. The portable plugin is a distribution bundle and does not enforce Aether's runtime production policy, so use read-only server credentials and host-side tool restrictions.
+
+## Local development
+Node.js 24+, pnpm 10+, Docker for ChromaDB.
 ```bash
 cp .env.example .env
 pnpm install
 docker compose up -d chroma
 pnpm dev
 ```
-Web http://localhost:5173 · API http://localhost:8787/api/health.
-
-## MCP servers
-Copy `config/mcp/servers.example.yaml` to `config/mcp/servers.yaml`, enable the servers you intend to use, and supply referenced credentials through environment variables. The real config file is ignored by Git. Aether supports Streamable HTTP and stdio MCP transports, startup connection, manual connect/reconnect/disconnect, tool discovery and capability routing.
-
-API:
-- `GET /api/mcp/servers` – configured servers and connection status (never returns header or environment secrets).
-- `POST /api/mcp/servers/:id/connect`, `POST /api/mcp/servers/:id/reconnect`, `DELETE /api/mcp/servers/:id`.
-- `GET /api/mcp/servers/:id/tools` – discovered tools.
-- `POST /api/mcp/capabilities/:capability/call` – invoke a discovered capability.
-- `GET /api/mcp/audit` – redacted invocation audit history.
-
-Production is deny-by-default: a tool must be explicitly named in that server's `productionReadOnlyTools` list. Do not put credentials in YAML committed to Git, Skill files, prompts or exported Skill bundles. MCP audit arguments are redacted for common secret field names.
-
-## Skills
-Skills live in the repository-level `skills/` tree. Each Skill is a directory containing a `SKILL.md` with YAML frontmatter (`name` and `description`). API endpoints support listing, reading, creating and updating Skills. `GET /api/skills/export/codex` returns a file map under `.agents/skills/` for use by Codex. Review Skills like code before enabling them.
-
-## Verification
-`pnpm typecheck && pnpm test && pnpm build`
+Verification: pnpm typecheck && pnpm test && pnpm build
