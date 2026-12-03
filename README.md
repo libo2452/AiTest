@@ -50,3 +50,10 @@ Security note: MVP, not hardened public multi-tenant software. Apply ownership c
 
 Verification: pnpm typecheck && pnpm test && pnpm build
 \n\n### MVP-013：多步骤任务规划与执行\n- `POST /api/tasks` 根据目标生成 2–8 个步骤并持久化\n- `POST /api/tasks/:id/execute` 按序执行未完成步骤\n- `POST /api/tasks/:id/retry` 从失败步骤继续\n- `GET /api/tasks`、`GET /api/tasks/:id` 查看任务和步骤状态\n- 管理台新增任务规划页面，查看计划、执行结果和失败原因\n
+ 
+### MVP-014：任务执行控制与人工确认
+- 任务支持暂停（在当前步骤结束后生效）、恢复和取消
+- 规划器对高影响/不可逆步骤标记 requiresApproval
+- 审批步骤未批准前不会执行；用户可批准或拒绝
+- 审批决定写入 events 表，任务及步骤状态保存在 SQLite
+- API：POST /api/tasks/:id/pause、/cancel、/steps/:stepId/approval
