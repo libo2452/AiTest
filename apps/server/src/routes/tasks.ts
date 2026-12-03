@@ -66,7 +66,7 @@ taskRoutes.post("/tasks/:id/execute",async c=>{const t=taskRow(c.req.param("id")
 taskRoutes.post("/tasks/:id/retry",async c=>{const t=taskRow(c.req.param("id"),currentUserId(c));if(!t)return c.json({error:"Task not found"},404);if(t.status!=="failed")return c.json({error:"只有失败的任务可以重试"},409);return c.json(await executeRemaining(String(t.id),currentUserId(c)));});
 taskRoutes.post("/tasks/:id/pause",c=>{const t=taskRow(c.req.param("id"),currentUserId(c));if(!t)return c.json({error:"Task not found"},404);if(t.status!=="running")return c.json({error:"任务当前未运行"},409);db.prepare("UPDATE tasks SET pause_requested=1,updated_at=? WHERE id=?").run(now(),t.id);return c.json(snapshot(String(t.id),currentUserId(c)));});
 taskRoutes.post("/tasks/:id/cancel",c=>{const t=taskRow(c.req.param("id"),currentUserId(c));if(!t)return c.json({error:"Task not found"},404);if(["completed","cancelled"].includes(t.status))return c.json({error:"任务已结束"},409);db.prepare("UPDATE tasks SET cancel_requested=1,updated_at=? WHERE id=?").run(now(),t.id);if(t.status!=="running")db.prepare("UPDATE tasks SET status='cancelled',updated_at=? WHERE id=?").run(now(),t.id);return c.json(snapshot(String(t.id),currentUserId(c)));});
-taskRoutes.post("/tasks/:id/steps/:stepId/approval",c=>{
+taskRoutes.post("/tasks/:id/steps/:stepId/approval",async c=>{
  const userId=currentUserId(c),t=taskRow(c.req.param("id"),userId);if(!t)return c.json({error:"Task not found"},404);
  const step=db.prepare("SELECT * FROM task_steps WHERE id=? AND task_id=?").get(c.req.param("stepId"),t.id) as any;
  if(!step)return c.json({error:"Step not found"},404);
