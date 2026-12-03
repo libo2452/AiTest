@@ -22,3 +22,15 @@ docker compose up -d chroma
 pnpm dev
 ```
 Verification: pnpm typecheck && pnpm test && pnpm build
+
+## End-to-end MCP demo
+
+The example MCP config enables a local stdio log server. From the repository root:
+```bash
+cp config/mcp/servers.example.yaml config/mcp/servers.yaml
+pnpm install
+pnpm dev
+```
+The server starts the demo MCP process on demand, discovers `search_logs` and `get_log_record`, maps them to `log.search` / `log.record`, and makes them available to incident workflows. Try a chat request mentioning the demo trace ID `7f3a9c2d1e4b5a6f`. The demo records are synthetic and are not connected to a real log platform.
+
+The stdio integration test starts the same MCP server, discovers both tools, invokes `log.search` through the PluginRegistry bridge, and verifies the SQLite audit record.

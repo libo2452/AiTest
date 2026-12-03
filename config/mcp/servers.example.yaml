@@ -1,5 +1,16 @@
 # Copy to servers.yaml. Keep secret values in environment variables.
 mcpServers:
+  demo-logs:
+    name: Aether Demo Logs
+    enabled: true
+    transport: stdio
+    command: pnpm
+    args: [exec, tsx, src/mcp/demo-logs-server.ts]
+    cwd: apps/server
+    capabilities:
+      log.search: search_logs
+      log.record: get_log_record
+    productionReadOnlyTools: [search_logs, get_log_record]
   example-logs:
     name: Example Logs MCP
     enabled: false

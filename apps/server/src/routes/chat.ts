@@ -17,10 +17,12 @@ import { PluginRegistry } from "../plugins/registry.js";
 import { SkillLoader } from "../plugins/skill-loader.js";
 import { WorkflowEngine } from "../workflows/engine.js";
 import { WorkflowRegistry } from "../workflows/registry.js";
+import { getMcpManager } from "./mcp.js";
+import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
-const classifier = new IntentClassifier(), intentRouter = new IntentRouter(), pluginRegistry = new PluginRegistry(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
+const classifier = new IntentClassifier(), intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
 const skillLoader = new SkillLoader(fileURLToPath(new URL("../../../../skills/", import.meta.url)));
 const workflowDirectory = fileURLToPath(new URL("../workflows/definitions/", import.meta.url));
 let workflowLoad: Promise<void> | undefined;
@@ -40,6 +42,11 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  await ensureWorkflows();
  const definition = workflowRegistry.get(decision.workflowId);
  const environment = intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
+ const pluginRegistry = new PluginRegistry();
+ const mcpManager = await getMcpManager();
+ await mcpManager.connectEnabled();
+ const registeredMcpTools = registerMcpPlugins(pluginRegistry, mcpManager);
+ input.onWorkflowEvent?.({ type: "mcp.tools.registered", count: registeredMcpTools });
  const execution = await workflowEngine.execute(definition, input.message, {
   plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode }, signal: input.signal,
   onEvent: event => input.onWorkflowEvent?.(event),
