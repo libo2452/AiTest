@@ -1,11 +1,22 @@
 ---
 name: log-analysis
 description: A repeatable method for searching, correlating and interpreting application logs.
+capabilities:
+  - log.search
+  - log.record
 ---
 # Log analysis
 
+This Skill is the only authorized entry point for log retrieval. Never query log MCP capabilities unless this Skill has been loaded successfully in the current workflow. Do not expose or call log MCP tools directly from ordinary chat or an Agent tool list.
+
 ## Required search context
 Prefer a trace ID or request ID. Otherwise require service, environment and a bounded time range. Include severity and a distinctive exception or endpoint when known. Avoid broad unbounded production searches.
+
+## Query procedure
+1. Translate the incident question into a bounded query using the available log-search capability.
+2. Use a trace ID or request ID first when supplied; otherwise constrain by service and time range.
+3. Retrieve individual records only when the search results identify relevant record IDs.
+4. Never broaden a production query without a clear diagnostic reason.
 
 ## Analysis
 1. Search the originating service first, then follow correlated calls to downstream services.

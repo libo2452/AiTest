@@ -8,6 +8,11 @@ Copy config/mcp/servers.example.yaml to config/mcp/servers.yaml. Configure URLs 
 ## Skills
 Project-level Skills live under skills/ as directories with SKILL.md. Use GET /api/skills to list, GET /api/skills/:id to read, POST /api/skills to create, and PUT /api/skills/:id to update. GET /api/skills/export/codex returns a Codex project Skill file map.
 
+**Log access policy:** log retrieval is Skill-gated. The `logging/log-analysis` Skill declares `log.search` and `log.record` capabilities in its frontmatter. The workflow engine grants those capabilities only after successfully loading that Skill; the MCP plugin bridge rejects direct log-tool calls without the grant. Ordinary Agent tools do not receive log MCP tools.
+
+## Real log platform MCP
+Aether connects to a real log platform through its remote Streamable HTTP MCP endpoint. The remote MCP server must expose read-only search/record tools; map their actual tool names to `log.search` and `log.record` in `config/mcp/servers.yaml`. The sample `remote-logs` entry is disabled until you supply the endpoint, bearer-token environment variable and tool names. This is intentionally vendor-neutral because Elasticsearch, Loki, SLS and Splunk deployments may use different MCP servers and tool schemas. The included demo server is synthetic and is only for local integration tests.
+
 ## Codex
 Install Codex CLI on the Aether host and set CODEX_CLI_PATH if it is not on PATH. POST /api/agents/codex/execute runs a read-only Codex CLI task, stages selected Skills under .agents/skills, and creates temporary .codex/config.toml MCP entries. Only MCP tools in productionReadOnlyTools are exposed to Codex. The temporary workspace is removed after execution.
 
@@ -31,6 +36,4 @@ cp config/mcp/servers.example.yaml config/mcp/servers.yaml
 pnpm install
 pnpm dev
 ```
-The server starts the demo MCP process on demand, discovers `search_logs` and `get_log_record`, maps them to `log.search` / `log.record`, and makes them available to incident workflows. Try a chat request mentioning the demo trace ID `7f3a9c2d1e4b5a6f`. The demo records are synthetic and are not connected to a real log platform.
-
-The stdio integration test starts the same MCP server, discovers both tools, invokes `log.search` through the PluginRegistry bridge, and verifies the SQLite audit record.
+The server starts the demo MCP process on demand, discovers `search_logs` and `get_log_record`, maps them to `log.search` / `log.record`, and makes them available to incident workflows. Try a chat request mentioning the demo trace ID `7f3a9c2d1e4b5a6f`. The stdio integration test starts the same MCP server, discovers both tools, verifies direct log calls are rejected without Skill authorization, then invokes `log.search` with the Skill capability grant and checks the SQLite audit record.

@@ -11,16 +11,19 @@ mcpServers:
       log.search: search_logs
       log.record: get_log_record
     productionReadOnlyTools: [search_logs, get_log_record]
-  example-logs:
-    name: Example Logs MCP
+  remote-logs:
+    name: Real Log Platform MCP
     enabled: false
     transport: streamable-http
-    url: ${EXAMPLE_LOGS_MCP_URL}
+    # Replace with the Streamable HTTP endpoint exposed by your log-platform MCP server.
+    url: https://your-log-mcp.example.com/mcp
     auth:
-      bearerTokenEnvVar: EXAMPLE_LOGS_MCP_TOKEN
+      bearerTokenEnvVar: LOG_MCP_TOKEN
+    # Values on the right are actual tool names returned by the remote MCP server.
     capabilities:
       log.search: search_logs
-      log.query: get_log_record
+      log.record: get_log_record
+    # Only explicitly approved read-only tools are callable in production.
     productionReadOnlyTools: [search_logs, get_log_record]
   local-inspector:
     name: Local Inspector MCP

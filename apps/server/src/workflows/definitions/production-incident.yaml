@@ -6,6 +6,9 @@ trigger:
 context:
   environment: production
 steps:
+  - id: apply-log-guide
+    type: skill
+    skill: logging/log-analysis
   - id: query-trace
     type: plugin
     capability: trace.query
@@ -28,9 +31,6 @@ steps:
   - id: apply-springboot-guide
     type: skill
     skill: java/springboot-diagnosis
-  - id: apply-log-guide
-    type: skill
-    skill: logging/log-analysis
   - id: summarize
     type: agent
     agent: production-incident

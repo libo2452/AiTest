@@ -6,6 +6,9 @@ trigger:
 context:
   environment: test
 steps:
+  - id: apply-log-guide
+    type: skill
+    skill: logging/log-analysis
   - id: query-config
     type: plugin
     capability: config.query
@@ -24,9 +27,6 @@ steps:
   - id: apply-springboot-guide
     type: skill
     skill: java/springboot-diagnosis
-  - id: apply-log-guide
-    type: skill
-    skill: logging/log-analysis
   - id: summarize
     type: agent
     agent: test-incident
