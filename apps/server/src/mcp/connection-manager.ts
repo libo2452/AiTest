@@ -8,7 +8,7 @@ type Entry={config:McpServerConfig;client:Client;status:McpServerStatus;tools:Di
 export class McpConnectionManager {
  private entries=new Map<string,Entry>();
  constructor(private configs:McpServerConfig[],private db:DatabaseSync){}
- listConfigs(){return this.configs.map(({id,name,enabled,transport,url,command,capabilities,productionReadOnlyTools})=>({id,name,enabled,transport,...(url?{url}:{}),...(command?{command}:{}),capabilities:capabilities??{},productionReadOnlyTools:productionReadOnlyTools??[]}));}
+ listConfigs(){return this.configs.map(({id,name,enabled,transport,url,command,capabilities,productionReadOnlyTools})=>({id,name,enabled,transport,...(url?{url}:{}),...(command?{command}:{}),capabilities:capabilities??{},productionReadOnlyTools:productionReadOnlyTools??[],...(config.auth?.bearerTokenEnvVar?{auth:{bearerTokenEnvVar:config.auth.bearerTokenEnvVar}}:{}),...(config.envVars?{envVars:config.envVars}:{})}));}
  listStatus():McpServerStatus[]{return this.configs.map(config=>this.entries.get(config.id)?.status??{id:config.id,name:config.name,enabled:config.enabled,transport:config.transport,status:"disconnected",tools:0});}
  async connect(id:string):Promise<McpServerStatus>{
   const config=this.configs.find(x=>x.id===id);if(!config)throw new Error("Unknown MCP server: "+id);
@@ -20,7 +20,7 @@ export class McpConnectionManager {
    let transport:Transport;
    if(config.transport==="streamable-http"){
     if(!config.url)throw new Error("MCP URL is required");
-    transport=new StreamableHTTPClientTransport(new URL(config.url),{requestInit:{headers:config.headers??{}}});
+    const headers={...(config.headers??{})};if(config.auth?.bearerTokenEnvVar){const token=process.env[config.auth.bearerTokenEnvVar];if(!token)throw new Error("Missing MCP bearer token environment variable: "+config.auth.bearerTokenEnvVar);headers.Authorization="Bearer "+token;}transport=new StreamableHTTPClientTransport(new URL(config.url),{requestInit:{headers}});
    }else{
     if(!config.command)throw new Error("MCP stdio command is required");
     transport=new StdioClientTransport({command:config.command,args:config.args??[],cwd:config.cwd,env:{...process.env,...config.env} as Record<string,string>});

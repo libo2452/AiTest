@@ -1,27 +1,23 @@
-# Copy to servers.yaml. Store secrets only in environment variables.
+# Copy to servers.yaml. Keep secret values in environment variables.
 mcpServers:
   example-logs:
     name: Example Logs MCP
     enabled: false
     transport: streamable-http
     url: ${EXAMPLE_LOGS_MCP_URL}
-    headers:
-      Authorization: Bearer ${EXAMPLE_LOGS_MCP_TOKEN}
+    auth:
+      bearerTokenEnvVar: EXAMPLE_LOGS_MCP_TOKEN
     capabilities:
       log.search: search_logs
       log.query: get_log_record
-    productionReadOnlyTools:
-      - search_logs
-      - get_log_record
+    productionReadOnlyTools: [search_logs, get_log_record]
   local-inspector:
     name: Local Inspector MCP
     enabled: false
     transport: stdio
     command: npx
     args: [-y, your-mcp-server-package]
-    env:
-      INSPECTOR_TOKEN: ${INSPECTOR_TOKEN}
+    envVars: [INSPECTOR_TOKEN]
     capabilities:
       source.inspect: inspect_source
-    productionReadOnlyTools:
-      - inspect_source
+    productionReadOnlyTools: [inspect_source]
