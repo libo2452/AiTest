@@ -8,3 +8,5 @@
 .settings-hint{font-size:11px;color:#8994ad;margin:-2px 0 14px;line-height:1.7}.model-result{margin-top:14px;padding:13px;border-radius:8px;font-size:11px;line-height:1.7}.model-result p{margin:5px 0;overflow-wrap:anywhere}.model-result small{color:#aab4ca}.model-result.success{background:#17352e;border:1px solid #285c4d;color:#75ddb4}.model-result.failure{background:#38252d;border:1px solid #65404a;color:#f0a5af}.primary-button:disabled{opacity:.6;cursor:wait}
 
 .model-picker{max-width:560px;margin:14px 0 18px}.model-picker label{display:block;font-size:11px;color:#aeb8ce;margin-bottom:8px}.model-picker select{display:block;color:#e8ebf5;background:#0d1526}.model-picker option{background:#0d1526}.model-actions{display:flex;gap:10px;flex-wrap:wrap}.secondary-button{border:1px solid #3c4964;background:#202b40;color:#dce3f4;border-radius:8px;padding:10px 15px;font-family:inherit;font-size:12px;cursor:pointer}.secondary-button:disabled{opacity:.55;cursor:wait}
+
+.composer .secondary-button{white-space:nowrap}.composer .primary-button:disabled{opacity:.55}
