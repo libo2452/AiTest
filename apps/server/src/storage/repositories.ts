@@ -1,47 +1,10 @@
-import { db, id, now } from "./database.js";
-
-export const sessions = {
-  create(input: { userId?: string | null; agentId?: string; channel?: string; title?: string }) {
-    const timestamp = now(), sessionId = id();
-    db.prepare("INSERT INTO sessions(id,user_id,agent_id,channel,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)")
-      .run(sessionId, input.userId ?? null, input.agentId ?? "assistant", input.channel ?? "web", input.title ?? "新对话", timestamp, timestamp);
-    return this.get(sessionId)!;
-  },
-  get(sessionId: string) { return db.prepare("SELECT * FROM sessions WHERE id=?").get(sessionId) as Record<string, unknown> | undefined; },
-  list(userId?: string | null) {
-    return (userId ? db.prepare("SELECT * FROM sessions WHERE user_id=? ORDER BY updated_at DESC").all(userId) :
-      db.prepare("SELECT * FROM sessions ORDER BY updated_at DESC").all()) as Record<string, unknown>[];
-  },
-  touch(sessionId: string) { db.prepare("UPDATE sessions SET updated_at=? WHERE id=?").run(now(), sessionId); },
+import{db,id,now}from"./database.js";
+export const sessions={
+ create(input:{userId?:string|null;agentId?:string;channel?:string;title?:string}){const ts=now(),sid=id();db.prepare("INSERT INTO sessions(id,user_id,agent_id,channel,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").run(sid,input.userId??null,input.agentId??"assistant",input.channel??"web",input.title??"新对话",ts,ts);return this.get(sid)!;},
+ get(sid:string){return db.prepare("SELECT * FROM sessions WHERE id=?").get(sid)as Record<string,unknown>|undefined;},
+ list(userId?:string|null){return(userId?db.prepare("SELECT * FROM sessions WHERE user_id=? ORDER BY updated_at DESC").all(userId):db.prepare("SELECT * FROM sessions ORDER BY updated_at DESC").all())as Record<string,unknown>[];},
+ touch(sid:string){db.prepare("UPDATE sessions SET updated_at=? WHERE id=?").run(now(),sid);}
 };
-export const messages = {
-  add(sessionId: string, role: string, content: string, metadata: unknown = {}) {
-    const row = { id: id(), session_id: sessionId, role, content, metadata: JSON.stringify(metadata), created_at: now() };
-    db.prepare("INSERT INTO messages(id,session_id,role,content,metadata,created_at) VALUES(?,?,?,?,?,?)")
-      .run(row.id, row.session_id, row.role, row.content, row.metadata, row.created_at);
-    sessions.touch(sessionId); return row;
-  },
-  list(sessionId: string) { return db.prepare("SELECT * FROM messages WHERE session_id=? ORDER BY created_at").all(sessionId); },
-};
-export const runs = {
-  start(sessionId: string, agentId: string) {
-    const row = { id: id(), started_at: now() };
-    db.prepare("INSERT INTO runs(id,session_id,agent_id,status,started_at) VALUES(?,?,?,'running',?)").run(row.id, sessionId, agentId, row.started_at);
-    return row;
-  },
-  finish(runId: string, result: { steps: number; toolCalls: number }) {
-    db.prepare("UPDATE runs SET status='completed',steps=?,tool_calls=?,finished_at=? WHERE id=?").run(result.steps, result.toolCalls, now(), runId);
-  },
-  fail(runId: string, error: string) { db.prepare("UPDATE runs SET status='failed',error=?,finished_at=? WHERE id=?").run(error, now(), runId); },
-  list(sessionId: string) { return db.prepare("SELECT * FROM runs WHERE session_id=? ORDER BY started_at DESC").all(sessionId); },
-};
-export const events = {
-  add(type: string, payload: unknown, sessionId?: string, runId?: string) {
-    db.prepare("INSERT INTO events(id,run_id,session_id,type,payload,created_at) VALUES(?,?,?,?,?,?)")
-      .run(id(), runId ?? null, sessionId ?? null, type, JSON.stringify(payload), now());
-  },
-  list(sessionId?: string) {
-    return sessionId ? db.prepare("SELECT * FROM events WHERE session_id=? ORDER BY created_at DESC LIMIT 200").all(sessionId) :
-      db.prepare("SELECT * FROM events ORDER BY created_at DESC LIMIT 200").all();
-  },
-};
+export const messages={add(sid:string,role:string,content:string,metadata:unknown={}){const row={id:id(),session_id:sid,role,content,metadata:JSON.stringify(metadata),created_at:now()};db.prepare("INSERT INTO messages(id,session_id,role,content,metadata,created_at) VALUES(?,?,?,?,?,?)").run(row.id,row.session_id,row.role,row.content,row.metadata,row.created_at);sessions.touch(sid);return row;},list(sid:string){return db.prepare("SELECT * FROM messages WHERE session_id=? ORDER BY created_at").all(sid);}};
+export const runs={start(sid:string,agentId:string){const row={id:id(),started_at:now()};db.prepare("INSERT INTO runs(id,session_id,agent_id,status,started_at) VALUES(?,?,?,'running',?)").run(row.id,sid,agentId,row.started_at);return row;},finish(runId:string,result:{steps:number;toolCalls:number}){db.prepare("UPDATE runs SET status='completed',steps=?,tool_calls=?,finished_at=? WHERE id=?").run(result.steps,result.toolCalls,now(),runId);},fail(runId:string,error:string){db.prepare("UPDATE runs SET status='failed',error=?,finished_at=? WHERE id=?").run(error,now(),runId);},list(sid:string){return db.prepare("SELECT * FROM runs WHERE session_id=? ORDER BY started_at DESC").all(sid);}};
+export const events={add(type:string,payload:unknown,sid?:string,runId?:string){db.prepare("INSERT INTO events(id,run_id,session_id,type,payload,created_at) VALUES(?,?,?,?,?,?)").run(id(),runId??null,sid??null,type,JSON.stringify(payload),now());},list(sid?:string,userId?:string){if(sid)return db.prepare("SELECT e.* FROM events e JOIN sessions s ON s.id=e.session_id WHERE e.session_id=? AND s.user_id=? ORDER BY e.created_at DESC LIMIT 200").all(sid,userId??"local");return db.prepare("SELECT e.* FROM events e JOIN sessions s ON s.id=e.session_id WHERE s.user_id=? ORDER BY e.created_at DESC LIMIT 200").all(userId??"local");}};
