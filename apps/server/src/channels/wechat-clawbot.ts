@@ -165,7 +165,8 @@ export async function pollWeChatLogin(loginId: string, verifyCode?: string): Pro
   const login = pending.get(loginId);
   if (!login) throw new Error("Login session expired; please generate a new QR code");
   const url = new URL("/ilink/bot/get_qrcode_status", login.baseUrl);
-  url.searchParams.set("qrcode", login.qrcode);\n  if (verifyCode) url.searchParams.set("verify_code", verifyCode);
+  url.searchParams.set("qrcode", login.qrcode);
+  if (verifyCode) url.searchParams.set("verify_code", verifyCode);
   const headers: Record<string, string> = { "iLink-App-Id": "bot", "iLink-App-ClientVersion": APP_CLIENT_VERSION };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(40000) });
   if (!response.ok) throw new Error("WeChat QR status HTTP " + response.status);

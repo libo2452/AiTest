@@ -23,7 +23,7 @@ export default function WeChatClawBotPage() {
     let stopped = false;
     const controller = new AbortController();
     let verifyCode = "";
-    let verifyCode = "";\n    const poll = async () => {
+    const poll = async () => {
       if (stopped) return;
       try {
         const data = await request("/channels/wechat-clawbot/login/" + loginId + (verifyCode ? "?verifyCode=" + encodeURIComponent(verifyCode) : ""), { signal: controller.signal });
