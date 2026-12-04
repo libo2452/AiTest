@@ -58,3 +58,10 @@ Service metadata lives in `config/context/services.yaml`. Register service IDs, 
 The Context Builder adds the selected profile, incident source/environment, trace ID, service metadata, and safety flags to the workflow Agent context. Production contexts are marked read-only and automatic changes are always disabled. Plugin execution remains separately gated by capabilities granted from loaded Skills; the profile capability list is descriptive and does not grant tool access.
 
 The sample service registry is intentionally empty. Add your actual services before expecting service-specific repository, dependency, or observability context to appear.
+
+
+## Service registry management
+
+Open **服务注册** in the web console to create, edit, and delete service metadata. The API is available under `/api/services` (GET/POST, `/api/services/:id` GET/PUT/DELETE). Service definitions are persisted in SQLite; `config/context/services.yaml` remains the seed source for services maintained as code. Database overrides take precedence, and deleted seed entries are tombstoned so they do not reappear on restart.
+
+The registry describes service identity, environments, runtime, repository, dependencies, observability provider identifiers, and SLO targets. It does not store credentials, create MCP connections, or grant tool capabilities. Actual access still requires configured MCP servers, Skill capability grants, and server-side production read-only enforcement.

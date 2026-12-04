@@ -7,7 +7,7 @@ import { AgentRuntime, type RuntimeEvent } from "../core/runtime.js";
 import { ToolRegistry } from "../core/tool-registry.js";
 import { defaultAgent } from "../agents/default.js";
 import { AgentProfileRegistry } from "../agents/profile-registry.js";
-import { ServiceRegistry } from "../context/service-registry.js";
+import { serviceRegistry } from "../context/service-registry.js";
 import { ContextBuilder } from "../context/context-builder.js";
 import { calculatorTool } from "../tools/calculator.js";
 import { ConfigurableModelProvider } from "../providers/configurable-model.js";
@@ -29,7 +29,7 @@ const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
 const classifier = new IntentClassifier(), intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
 const skillLoader = new SkillLoader(fileURLToPath(new URL("../../../../skills/", import.meta.url)));
 const workflowDirectory = fileURLToPath(new URL("../workflows/definitions/", import.meta.url));
-const profileRegistry = new AgentProfileRegistry(), serviceRegistry = new ServiceRegistry();
+const profileRegistry = new AgentProfileRegistry();
 let workflowLoad: Promise<void> | undefined, runtimeConfigLoad: Promise<void> | undefined;
 async function ensureWorkflows() { workflowLoad ??= workflowRegistry.loadYamlDirectory(workflowDirectory); await workflowLoad; }
 async function ensureRuntimeConfig() {
