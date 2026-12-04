@@ -5,7 +5,7 @@ import type { IntentResult } from "./types.js";
 
 const base: IntentResult = { intent: "prod_incident", confidence: 0.9, source: { channel: "web", type: "chat" }, context: { environment: "production" }, entities: {}, missingFields: [], suggestedAgent: "production-incident", requiredCapabilities: [] };
 test("profile requirements force human confirmation when trace id is missing", () => {
-  const decision = new IntentRouter().route(base, { id: "production-incident", name: "Production", intents: ["prod_incident"], mode: "read_only", requiredContext: ["traceId"], skillIds: [], allowedCapabilities: [], systemPrompt: "", environmentPolicy: "" });
+  const decision = new IntentRouter().route(base, { id: "production-incident", name: "Production", intents: ["prod_incident"], mode: "read_only", channel: { type: "model" }, requiredContext: ["traceId"], skillIds: [], allowedCapabilities: [], systemPrompt: "", environmentPolicy: "" });
   assert.equal(decision.mode, "human_confirmation");
   assert.match(decision.reason, /traceId/);
 });
