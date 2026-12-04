@@ -1,20 +1,14 @@
-import {Hono} from "hono";
-import {db} from "../storage/database.js";
-import {loadMcpServerConfigs} from "../mcp/config.js";
-import {McpConnectionManager} from "../mcp/connection-manager.js";
+import{Hono}from"hono";import{z}from"zod";import{db}from"../storage/database.js";import{loadMcpServerConfigs,saveMcpServerConfigs}from"../mcp/config.js";import{McpConnectionManager}from"../mcp/connection-manager.js";import type{McpServerConfig}from"../mcp/types.js";
 let managerPromise:Promise<McpConnectionManager>|undefined;
 export function getMcpManager(){managerPromise??=loadMcpServerConfigs().then(configs=>new McpConnectionManager(configs,db));return managerPromise;}
+const serverSchema=z.object({id:z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),name:z.string().trim().min(1).max(100),enabled:z.boolean().default(true),transport:z.enum(["streamable-http","stdio"]),url:z.string().url().optional(),command:z.string().trim().min(1).max(500).optional(),args:z.array(z.string().max(500)).max(50).optional(),cwd:z.string().max(1000).optional(),envVars:z.array(z.string().regex(/^[A-Z_][A-Z0-9_]*$/)).max(50).optional(),auth:z.object({bearerTokenEnvVar:z.string().regex(/^[A-Z_][A-Z0-9_]*$/)}).optional(),capabilities:z.record(z.string()).optional(),productionReadOnlyTools:z.array(z.string().max(200)).max(100).optional()}).superRefine((v,ctx)=>{if(v.transport==="streamable-http"&&!v.url)ctx.addIssue({code:z.ZodIssueCode.custom,message:"HTTP MCP Server 必须填写 URL",path:["url"]});if(v.transport==="stdio"&&!v.command)ctx.addIssue({code:z.ZodIssueCode.custom,message:"stdio MCP Server 必须填写启动命令",path:["command"]});});
+const configList=z.array(serverSchema).max(100).superRefine((items,ctx)=>{const ids=new Set<string>();for(const item of items){if(ids.has(item.id))ctx.addIssue({code:z.ZodIssueCode.custom,message:"MCP Server ID 重复："+item.id});ids.add(item.id);}});
 export const mcpRoutes=new Hono();
 mcpRoutes.get("/mcp/servers",async c=>{try{const m=await getMcpManager();return c.json({servers:m.listConfigs(),status:m.listStatus()});}catch(e){return c.json({error:e instanceof Error?e.message:"MCP config load failed"},500);}});
+mcpRoutes.put("/mcp/servers",async c=>{const parsed=configList.safeParse(await c.req.json().catch(()=>null));if(!parsed.success)return c.json({error:"MCP 配置无效",details:parsed.error.flatten()},400);try{const configs=parsed.data as McpServerConfig[];saveMcpServerConfigs(configs);const manager=await getMcpManager();await manager.replaceConfigs(configs);const results=await manager.connectEnabled();return c.json({servers:manager.listConfigs(),status:manager.listStatus(),results});}catch(e){return c.json({error:e instanceof Error?e.message:"保存 MCP 配置失败"},500);}});
 mcpRoutes.post("/mcp/servers/:id/connect",async c=>{try{return c.json({status:await(await getMcpManager()).connect(c.req.param("id"))});}catch(e){return c.json({error:e instanceof Error?e.message:"MCP connect failed"},502);}});
 mcpRoutes.post("/mcp/servers/:id/reconnect",async c=>{try{return c.json({status:await(await getMcpManager()).reconnect(c.req.param("id"))});}catch(e){return c.json({error:e instanceof Error?e.message:"MCP reconnect failed"},502);}});
-mcpRoutes.delete("/mcp/servers/:id",async c=>{await(await getMcpManager()).disconnect(c.req.param("id"));return c.json({ok:true});});
+mcpRoutes.delete("/mcp/servers/:id",async c=>{try{const next=(await loadMcpServerConfigs()).filter(x=>x.id!==c.req.param("id"));saveMcpServerConfigs(next);const manager=await getMcpManager();await manager.replaceConfigs(next);await manager.connectEnabled();return c.json({ok:true});}catch(e){return c.json({error:e instanceof Error?e.message:"MCP delete failed"},500);}});
 mcpRoutes.get("/mcp/servers/:id/tools",async c=>{try{return c.json({tools:(await getMcpManager()).listTools(c.req.param("id"))});}catch(e){return c.json({error:e instanceof Error?e.message:"Tools unavailable"},409);}});
-mcpRoutes.post("/mcp/capabilities/:capability/call",async c=>{
- const body=await c.req.json().catch(()=>({})) as {arguments?:unknown;environment?:string;mode?:string};
- const environment=body.environment==="production"||body.environment==="staging"||body.environment==="test"?body.environment:"unknown";
- const mode=body.mode==="read_only"||body.mode==="human_confirmation"?body.mode:"automatic";
- try{return c.json({result:await(await getMcpManager()).callCapability(c.req.param("capability"),body.arguments??{},{environment,mode})});}
- catch(e){return c.json({error:e instanceof Error?e.message:"MCP call failed"},403);}
-});
+mcpRoutes.post("/mcp/capabilities/:capability/call",async c=>{const body=await c.req.json().catch(()=>({})) as {arguments?:unknown;environment?:string;mode?:string};const environment=body.environment==="production"||body.environment==="staging"||body.environment==="test"?body.environment:"unknown";const mode=body.mode==="read_only"||body.mode==="human_confirmation"?body.mode:"automatic";try{return c.json({result:await(await getMcpManager()).callCapability(c.req.param("capability"),body.arguments??{},{environment,mode})});}catch(e){return c.json({error:e instanceof Error?e.message:"MCP call failed"},403);}});
 mcpRoutes.get("/mcp/audit",async c=>c.json({records:(await getMcpManager()).audit(Number(c.req.query("limit")??100))}));

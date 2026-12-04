@@ -8,6 +8,7 @@ type Entry={config:McpServerConfig;client:Client;status:McpServerStatus;tools:Di
 export class McpConnectionManager {
  private entries=new Map<string,Entry>();
  constructor(private configs:McpServerConfig[],private db:DatabaseSync){}
+ async replaceConfigs(configs:McpServerConfig[]){for(const id of [...this.entries.keys()])await this.disconnect(id);this.configs=configs;}
  listConfigs(){return this.configs.map(config=>{let safeUrl=config.url;if(safeUrl){try{const parsed=new URL(safeUrl);parsed.username="";parsed.password="";parsed.search="";parsed.hash="";safeUrl=parsed.toString();}catch{safeUrl="[invalid-url]";}}return{id:config.id,name:config.name,enabled:config.enabled,transport:config.transport,...(safeUrl?{url:safeUrl}:{}),...(config.command?{command:config.command}:{}),capabilities:config.capabilities??{},productionReadOnlyTools:config.productionReadOnlyTools??[],...(config.auth?.bearerTokenEnvVar?{auth:{bearerTokenEnvVar:config.auth.bearerTokenEnvVar}}:{}),...(config.envVars?{envVars:config.envVars}:{})};});}
  listStatus():McpServerStatus[]{return this.configs.map(config=>this.entries.get(config.id)?.status??{id:config.id,name:config.name,enabled:config.enabled,transport:config.transport,status:"disconnected",tools:0});}
  async connect(id:string):Promise<McpServerStatus>{

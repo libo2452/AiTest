@@ -43,9 +43,9 @@ async function ensureRuntimeConfig() {
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
 export async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
  let retrieval = "";
- const explicitMemory = input.message.match(/^(?:请)?(?:帮我)?记住[：:，,\s]*(.+)$/s);
- if (explicitMemory?.[1]?.trim()) {
-  const saved = await createMemory({ userId: input.userId, content: explicitMemory[1].trim(), category: "general", sourceSessionId: input.sessionId });
+ const memoryContent = explicitMemoryContent(input.message);
+ if (memoryContent) {
+  const saved = await createMemory({ userId: input.userId, content: memoryContent, category: "general", sourceSessionId: input.sessionId });
   retrieval = saved.indexed ? "The user explicitly asked to remember this information. It has been saved as a long-term memory." : "The user explicitly asked to remember this information. It has been saved in SQLite; vector indexing is currently unavailable.";
  }
  try { retrieval += await retrieveContext(input.userId, input.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
