@@ -12,3 +12,22 @@ test("loads production and test profiles from the project YAML", async () => {
   assert.deepEqual(registry.findByIntent("prod_incident")?.requiredContext, ["traceId"]);
   assert.equal(registry.findByIntent("test_incident")?.mode, "automatic");
 });
+
+test("accepts per-agent model overrides", () => {
+  const registry = new AgentProfileRegistry();
+  const profile = registry.save({
+    id: "model-config-test", name: "Model Config Test", intents: ["model_config_test"], mode: "automatic",
+    requiredContext: [], skillIds: [], allowedCapabilities: [], systemPrompt: "", environmentPolicy: "",
+    model: { baseUrl: "https://api.example.com/v1", model: "example-chat", apiKeyEnv: "AETHER_TEST_MODEL_KEY" }
+  });
+  assert.equal(profile.model?.model, "example-chat");
+  registry.remove("model-config-test");
+});
+
+test("rejects unsafe API key environment variable names", () => {
+  const registry = new AgentProfileRegistry();
+  assert.throws(() => registry.save({
+    id: "bad-model-config", name: "Bad Model Config", intents: ["bad_model_config"], mode: "automatic",
+    model: { baseUrl: "https://api.example.com/v1", model: "example-chat", apiKeyEnv: "API_KEY; process.env.X" }
+  }));
+});

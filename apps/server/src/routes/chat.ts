@@ -76,7 +76,8 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
   async agentExecutor(agentId, values) {
    const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
    const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: profile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy].filter(Boolean).join("\n\n") };
-   return input.signal && input.onDelta ? runtime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : runtime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
+   const selectedRuntime = profile?.model ? new AgentRuntime(new ConfigurableModelProvider(profile.model), tools) : runtime;
+   return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
  });
  const result = execution.finalOutput as RunResult | undefined;

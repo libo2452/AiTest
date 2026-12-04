@@ -3,6 +3,11 @@ import { parse } from "yaml";
 import { z } from "zod";
 import { db, now } from "../storage/database.js";
 
+const modelSchema = z.object({
+  baseUrl: z.string().url().max(500),
+  model: z.string().min(1).max(200),
+  apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*$/).max(100)
+}).optional();
 const profileSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/i),
   name: z.string().min(1).max(100),
@@ -13,7 +18,8 @@ const profileSchema = z.object({
   skillIds: z.array(z.string()).default([]),
   allowedCapabilities: z.array(z.string()).default([]),
   systemPrompt: z.string().max(20000).default(""),
-  environmentPolicy: z.string().max(5000).default("")
+  environmentPolicy: z.string().max(5000).default(""),
+  model: modelSchema
 });
 const documentSchema = z.object({ profiles: z.array(profileSchema) });
 export type AgentProfile = z.infer<typeof profileSchema>;

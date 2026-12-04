@@ -65,3 +65,30 @@ The sample service registry is intentionally empty. Add your actual services bef
 Open **服务注册** in the web console to create, edit, and delete service metadata. The API is available under `/api/services` (GET/POST, `/api/services/:id` GET/PUT/DELETE). Service definitions are persisted in SQLite; `config/context/services.yaml` remains the seed source for services maintained as code. Database overrides take precedence, and deleted seed entries are tombstoned so they do not reappear on restart.
 
 The registry describes service identity, environments, runtime, repository, dependencies, observability provider identifiers, and SLO targets. It does not store credentials, create MCP connections, or grant tool capabilities. Actual access still requires configured MCP servers, Skill capability grants, and server-side production read-only enforcement.
+
+
+### Agent 独立模型配置
+
+在「Agent 管理」中可以为单个 Agent 配置独立的 OpenAI-compatible Base URL、模型名称和 API Key 环境变量名。三个字段全部填写时，该 Agent 的 Workflow Agent 节点使用独立模型；全部留空时继承「系统设置」中的默认模型。请勿把 API Key 填入 Agent Profile：只填写环境变量名，并在 Aether Server 的运行环境（.env 或容器 Secret）中设置对应密钥。例如：
+
+```dotenv
+AETHER_INCIDENT_API_KEY=replace-with-your-secret
+```
+
+```yaml
+profiles:
+  - id: production-incident
+    name: Production Incident Analyst
+    intents: [prod_incident]
+    workflowId: production-incident-workflow
+    mode: read_only
+    requiredContext: [traceId]
+    skillIds: [logging/log-analysis, incident/production-incident]
+    allowedCapabilities: [log.search]
+    model:
+      baseUrl: https://your-openai-compatible-host/v1
+      model: your-reasoning-model
+      apiKeyEnv: AETHER_INCIDENT_API_KEY
+```
+
+密钥只从服务端环境读取；Agent API 仅返回密钥环境变量是否已配置，不返回密钥值。修改 .env / 容器 Secret 后需重启服务。独立模型配置目前用于该 Agent 的 Workflow Agent 节点；普通聊天及未设置独立模型的 Agent 仍使用系统默认模型。
