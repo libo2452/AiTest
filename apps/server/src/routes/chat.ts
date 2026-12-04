@@ -15,7 +15,8 @@ import { ConfigurableModelProvider } from "../providers/configurable-model.js";
 import { events, messages, runs, sessions } from "../storage/repositories.js";
 import { currentUserId } from "../middleware/auth.js";
 import { normalizeMessage } from "../intent/normalizer.js";
-import { IntentClassifier } from "../intent/classifier.js";
+import { intentClassifier as classifier } from "../intent/classifier.js";
+import { intentRuleStore } from "../intent/rule-store.js";
 import { IntentRouter } from "../intent/router.js";
 import { PluginRegistry } from "../plugins/registry.js";
 import { SkillLoader } from "../plugins/skill-loader.js";
@@ -29,7 +30,7 @@ import { loadMcpServerConfigs } from "../mcp/config.js";
 const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
-const classifier = new IntentClassifier(), intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
+const intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
 const skillLoader = new SkillLoader(fileURLToPath(new URL("../../../../skills/", import.meta.url)));
 const workflowDirectory = fileURLToPath(new URL("../workflows/definitions/", import.meta.url));
 const profileRegistry = agentProfileRegistry;
@@ -48,6 +49,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
   retrieval = saved.indexed ? "The user explicitly asked to remember this information. It has been saved as a long-term memory." : "The user explicitly asked to remember this information. It has been saved in SQLite; vector indexing is currently unavailable.";
  }
  try { retrieval += await retrieveContext(input.userId, input.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
+ intentRuleStore.load(); intentRuleStore.apply();
  const intent = classifier.classify(normalizeMessage({ text: input.message, channel: "web", sourceType: "chat" }));
  await ensureRuntimeConfig();
  const profile = profileRegistry.findByIntent(intent.intent);
