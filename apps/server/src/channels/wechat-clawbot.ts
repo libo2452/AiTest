@@ -210,42 +210,6 @@ export async function beginWeChatLogin(): Promise<{ loginId: string; qrCode: str
   channelLog("qr.create.success", { loginId });
   return { loginId, qrCode: result.qrcode, qrImage: result.qrcode_img_content };
 }
-export async function fetchWeChatQrImage(loginId: string): Promise<{ bytes: Uint8Array; contentType: string }> {
-  const login = pending.get(loginId);
-  if (!login) throw new Error("Login session expired; please generate a new QR code");
-  const source = login.image.trim();
-  channelLog("qr.image.read", { loginId, sourceFormat: source.startsWith("data:image/") ? "data-url" : source.startsWith("https://") ? "https-url" : "base64-or-unknown", sourceLength: source.length });
-  if (source.startsWith("data:image/")) {
-    const comma = source.indexOf(",");
-    if (comma < 0) throw new Error("Invalid WeChat QR image data");
-    const metadata = source.slice(5, comma);
-    if (!metadata.toLowerCase().includes(";base64")) throw new Error("WeChat QR data URL is not base64 encoded");
-    const contentType = metadata.split(";")[0] ?? "image/png";
-    if (!contentType.startsWith("image/")) throw new Error("Invalid WeChat QR image data");
-    const bytes = Buffer.from(source.slice(comma + 1), "base64");
-    if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is empty or too large");
-    channelLog("qr.image.ready", { loginId, contentType, bytes: bytes.length });
-    return { bytes, contentType };
-  }
-  if (!source.startsWith("https://")) {
-    const bytes = Buffer.from(source, "base64");
-    if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("Invalid WeChat QR image payload");
-    channelLog("qr.image.ready", { loginId, contentType: "image/png", bytes: bytes.length });
-    return { bytes, contentType: "image/png" };
-  }
-  const url = new URL(source);
-  if (url.hostname !== "liteapp.weixin.qq.com" && !url.hostname.endsWith(".weixin.qq.com")) throw new Error("Untrusted WeChat QR image host");
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: "follow" });
-  if (!response.ok) throw new Error("Unable to fetch WeChat QR image: HTTP " + response.status);
-  const finalUrl = new URL(response.url);
-  if (finalUrl.hostname !== "liteapp.weixin.qq.com" && !finalUrl.hostname.endsWith(".weixin.qq.com")) throw new Error("WeChat QR image redirected to an untrusted host");
-  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-  if (!contentType.startsWith("image/")) throw new Error("WeChat QR endpoint did not return an image");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is empty or too large");
-  channelLog("qr.image.ready", { loginId, contentType, bytes: bytes.length, httpStatus: response.status });
-  return { bytes, contentType };
-}
 export async function pollWeChatLogin(loginId: string, verifyCode?: string): Promise<{ status: string; connected: boolean; redirectHost?: string }> {
   const login = pending.get(loginId);
   if (!login) throw new Error("Login session expired; please generate a new QR code");

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { MessageCircle, QrCode, RefreshCw, Unplug, ShieldCheck } from "lucide-react";
+import QRCode from "qrcode";
 
 type Status = { connected: boolean; botId?: string; userId?: string; polling: boolean };
 async function request(path: string, init?: RequestInit) {
@@ -29,25 +30,12 @@ export default function WeChatClawBotPage() {
     setQrLoading(true);
     setQrSrc("");
     setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 开始请求二维码图片接口`]);
-    void fetch(qrImage, { credentials: "same-origin", cache: "no-store" }).then(async response => {
-      setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 图片接口响应：HTTP ${response.status}，${response.headers.get("content-type") ?? "无 Content-Type"}`]);
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error ?? `二维码加载失败：HTTP ${response.status}`);
-      }
-      const contentType = response.headers.get("content-type") ?? "";
-      if (!contentType.startsWith("image/")) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error ?? "服务端返回的内容不是二维码图片");
-      }
-      const blob = await response.blob();
-      if (!blob.size) throw new Error("二维码图片内容为空");
-      objectUrl = URL.createObjectURL(blob);
+    void QRCode.toDataURL(qrImage, { errorCorrectionLevel: "M", margin: 2, width: 360 }).then(dataUrl => {
       if (!cancelled) {
-        setQrSrc(objectUrl);
-        setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 图片读取成功：${blob.type || "未知类型"}，${blob.size} bytes`]);
+        setQrSrc(dataUrl);
+        setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 本地二维码生成成功：${dataUrl.length} chars`]);
       }
-    }).catch(error => { if (!cancelled) { const message = error instanceof Error ? error.message : String(error); setError(message); setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 图片加载失败：${message}`]); } })
+    }).catch(error => { if (!cancelled) { const message = error instanceof Error ? error.message : String(error); setError(message); setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 本地二维码生成失败：${message}`]); } })
       .finally(() => { if (!cancelled) setQrLoading(false); });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [qrImage]);
@@ -81,8 +69,9 @@ export default function WeChatClawBotPage() {
     setBusy(true); setError(""); setNotice(""); setDiagnostics([]); addDiagnostic("开始创建微信登录二维码");
     try {
       const data = await request("/channels/wechat-clawbot/login", { method: "POST" });
-      addDiagnostic(`二维码创建接口成功，loginId=${data.loginId}`);
-      setLoginId(data.loginId); setQrImage(data.qrImage); setLoginStatus("wait");
+      if (typeof data.qrCodeUrl !== "string" || !data.qrCodeUrl.startsWith("https://")) throw new Error("微信没有返回有效的二维码登录地址");
+      addDiagnostic(`二维码登录地址获取成功，loginId=${data.loginId}；将在浏览器本地生成二维码`);
+      setLoginId(data.loginId); setQrImage(data.qrCodeUrl); setLoginStatus("wait");
     } catch (e) { const message = e instanceof Error ? e.message : String(e); setError(message); addDiagnostic(`二维码创建失败：${message}`); }
     finally { setBusy(false); }
   };

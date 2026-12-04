@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { GenericWebhookAdapter } from "../channels/webhook.js";
-import { beginWeChatLogin, fetchWeChatQrImage, disconnectWeChat, pollWeChatLogin, startWeChatMonitor, wechatStatus } from "../channels/wechat-clawbot.js";
+import { beginWeChatLogin, disconnectWeChat, pollWeChatLogin, startWeChatMonitor, wechatStatus } from "../channels/wechat-clawbot.js";
 import { chatRoutes } from "./chat.js";
 import { sessions } from "../storage/repositories.js";
 
@@ -23,23 +23,10 @@ channelRoutes.get("/channels/wechat-clawbot/status", c => {
 });
 channelRoutes.post("/channels/wechat-clawbot/login", async c => {
   console.info("[WeChat ClawBot] login route requested");
-  try { const login = await beginWeChatLogin(); return c.json({ ...login, qrImage: `/api/channels/wechat-clawbot/login/${login.loginId}/image` }, 201); }
+  try { const login = await beginWeChatLogin(); return c.json({ loginId: login.loginId, qrCodeUrl: login.qrImage }, 201); }
   catch (error) {
     console.error("[WeChat ClawBot] QR creation failed:", error);
     return c.json({ error: error instanceof Error ? error.message : "Unable to start WeChat login" }, 502);
-  }
-});
-channelRoutes.get("/channels/wechat-clawbot/login/:id/image", async c => {
-  try {
-    const image = await fetchWeChatQrImage(c.req.param("id"));
-    return c.body(Buffer.from(image.bytes), 200, {
-      "Content-Type": image.contentType,
-      "Cache-Control": "no-store, max-age=0",
-      "X-Content-Type-Options": "nosniff",
-    });
-  } catch (error) {
-    console.error("[WeChat ClawBot] QR image request failed:", error);
-    return c.json({ error: error instanceof Error ? error.message : "Unable to load WeChat QR image" }, 502);
   }
 });
 channelRoutes.get("/channels/wechat-clawbot/login/:id", async c => {
