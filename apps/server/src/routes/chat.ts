@@ -19,6 +19,7 @@ import { WorkflowEngine } from "../workflows/engine.js";
 import { WorkflowRegistry } from "../workflows/registry.js";
 import { getMcpManager } from "./mcp.js";
 import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
+import { createMemory } from "./memory.js";
 const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
@@ -28,9 +29,14 @@ const workflowDirectory = fileURLToPath(new URL("../workflows/definitions/", imp
 let workflowLoad: Promise<void> | undefined;
 async function ensureWorkflows() { workflowLoad ??= workflowRegistry.loadYamlDirectory(workflowDirectory); await workflowLoad; }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
-async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; }): Promise<RoutedExecution> {
+async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; }): Promise<RoutedExecution> {
  let retrieval = "";
- try { retrieval = await retrieveContext(input.userId, input.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
+ const explicitMemory = input.message.match(/^(?:请)?(?:帮我)?记住[：:，,\s]*(.+)$/s);
+ if (explicitMemory?.[1]?.trim()) {
+  const saved = await createMemory({ userId: input.userId, content: explicitMemory[1].trim(), category: "general", sourceSessionId: input.sessionId });
+  retrieval = saved.indexed ? "The user explicitly asked to remember this information. It has been saved as a long-term memory." : "The user explicitly asked to remember this information. It has been saved in SQLite; vector indexing is currently unavailable.";
+ }
+ try { retrieval += await retrieveContext(input.userId, input.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
  const intent = classifier.classify(normalizeMessage({ text: input.message, channel: "web", sourceType: "chat" }));
  const decision = intentRouter.route(intent);
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision });
@@ -70,7 +76,7 @@ chatRoutes.post("/chat", async c => {
  const sessionId = String(session.id), history = messages.list(sessionId).map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) }));
  messages.add(sessionId, "user", parsed.data.message); const run = runs.start(sessionId, defaultAgent.id); events.add("run.started", { agentId: defaultAgent.id }, sessionId, run.id);
  try {
-  const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
+  const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
   const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
   runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id);
   return c.json({ sessionId, agentId: defaultAgent.id, ...result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
@@ -88,7 +94,7 @@ chatRoutes.post("/chat/stream", async c => {
   const send = (value: unknown) => { if (!aborter.signal.aborted) controller.enqueue(encoder.encode("data: " + JSON.stringify(value) + "\n\n")); };
   void (async () => { send({ type: "session", sessionId, agentId: defaultAgent.id, runId: run.id });
    try {
-    const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
+    const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
     const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
     runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id); send({ type: "done", result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
    } catch (error) {

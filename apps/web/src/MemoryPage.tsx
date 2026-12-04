@@ -1,0 +1,70 @@
+import { useCallback, useEffect, useState } from "react";
+import { Brain, Plus, Search, Pencil, Trash2, X, Save, RefreshCw } from "lucide-react";
+type Memory = { id:string; content:string; category:string; source_session_id?:string|null; source_session_title?:string|null; created_at:string; updated_at:string };
+async function request(path:string, init?:RequestInit) {
+  const response=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.error??String(response.status));
+  return data;
+}
+const categories=["general","preference","profile","project","work","technical"];
+export default function MemoryPage() {
+  const [memories,setMemories]=useState<Memory[]>([]);
+  const [query,setQuery]=useState("");
+  const [category,setCategory]=useState("");
+  const [editing,setEditing]=useState<Memory|null>(null);
+  const [editorOpen,setEditorOpen]=useState(false);
+  const [content,setContent]=useState("");
+  const [editCategory,setEditCategory]=useState("general");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const load=useCallback(async()=>{
+    setBusy(true);setError("");
+    try { const params=new URLSearchParams();if(query.trim())params.set("q",query.trim());if(category)params.set("category",category);const data=await request("/memories?"+params.toString());setMemories(data.memories??[]); }
+    catch(e){setError(e instanceof Error?e.message:String(e));} finally{setBusy(false);}
+  },[query,category]);
+  useEffect(()=>{void load();},[load]);
+  const beginCreate=()=>{setEditing(null);setEditorOpen(true);setContent("");setEditCategory("general");setNotice("");};
+  const beginEdit=(m:Memory)=>{setEditing(m);setEditorOpen(true);setContent(m.content);setEditCategory(m.category);setNotice("");};
+  const save=async()=>{
+    if(!content.trim()||busy)return;setBusy(true);setError("");setNotice("");
+    try{
+      const body=JSON.stringify({content:content.trim(),category:editCategory});
+      const result=editing?await request("/memories/"+editing.id,{method:"PUT",body}):await request("/memories",{method:"POST",body});
+      setEditing(null);setEditorOpen(false);setContent("");
+      setNotice(result.indexed?"记忆已保存并完成语义索引。":"记忆已保存到 SQLite；语义索引暂不可用，可稍后重试。");
+      await load();
+    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  };
+  const remove=async(m:Memory)=>{
+    if(!window.confirm("确定删除这条长期记忆？此操作不可撤销。"))return;
+    setBusy(true);setError("");
+    try{await request("/memories/"+m.id,{method:"DELETE"});if(editing?.id===m.id){setEditing(null);setEditorOpen(false);}await load();}
+    catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  };
+  return <div className="content-panel" style={{display:"grid",gap:18}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+      <div><h2 style={{margin:"0 0 6px"}}>长期记忆库</h2><p className="muted-text" style={{margin:0}}>管理 Aether 在对话中使用的个人事实、偏好和项目背景。记忆原文保存在 SQLite，语义索引由 ChromaDB 提供。</p></div>
+      <button className="primary-button" onClick={beginCreate}><Plus size={15}/> 新增记忆</button>
+    </div>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 240px"}}><Search size={16}/><input className="field-input" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")void load();}} placeholder="搜索记忆内容"/></div>
+      <select className="field-input" style={{maxWidth:180}} value={category} onChange={e=>setCategory(e.target.value)}><option value="">全部分类</option>{categories.map(x=><option key={x} value={x}>{x}</option>)}</select>
+      <button className="secondary-button" onClick={()=>void load()} disabled={busy}><RefreshCw size={14}/> 刷新</button>
+    </div>
+    {error&&<div className="error-banner">{error}</div>}{notice&&<div className="model-result success">{notice}</div>}
+    {editorOpen&&<div style={{border:"1px solid var(--border)",borderRadius:12,padding:16,display:"grid",gap:10}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><strong>{editing?"编辑记忆":"新增记忆"}</strong><button className="icon-button" onClick={()=>{setEditing(null);setEditorOpen(false);setContent("");}}><X size={16}/></button></div>
+      <textarea className="field-area" rows={5} value={content} onChange={e=>setContent(e.target.value)} placeholder="例如：我主要使用 Java 21 和 Spring Boot 开发后端服务。"/>
+      <select className="field-input" value={editCategory} onChange={e=>setEditCategory(e.target.value)}>{categories.map(x=><option key={x} value={x}>{x}</option>)}</select>
+      <div style={{display:"flex",gap:8}}><button className="primary-button" disabled={busy||!content.trim()} onClick={()=>void save()}><Save size={14}/> 保存</button><button className="secondary-button" onClick={()=>{setEditing(null);setEditorOpen(false);setContent("");}}>取消</button></div>
+    </div>}
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><strong>{memories.length} 条记忆</strong><span className="muted-text">按最近更新时间排序</span></div>
+    {busy&&memories.length===0?<p className="muted-text">正在加载…</p>:memories.length===0?<div className="empty-state"><Brain/><h3>还没有长期记忆</h3><p>可以手动新增，或在对话中明确告诉 Aether“记住……”</p><button className="primary-button" onClick={beginCreate}>创建第一条记忆</button></div>:
+      <div style={{display:"grid",gap:10}}>{memories.map(m=><article key={m.id} style={{border:"1px solid var(--border)",borderRadius:12,padding:14,display:"grid",gap:9}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"flex-start"}}><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span className="status-pill">{m.category}</span><small className="muted-text">{new Date(m.updated_at).toLocaleString()}</small></div><div style={{display:"flex",gap:6}}><button className="icon-button" title="编辑" onClick={()=>beginEdit(m)}><Pencil size={15}/></button><button className="icon-button" title="删除" disabled={busy} onClick={()=>void remove(m)}><Trash2 size={15}/></button></div></div>
+        <div style={{whiteSpace:"pre-wrap",lineHeight:1.65}}>{m.content}</div>{(m.source_session_title||m.source_session_id)&&<small className="muted-text">来源对话：{m.source_session_title??m.source_session_id}</small>}
+      </article>)}</div>}
+  </div>;
+}

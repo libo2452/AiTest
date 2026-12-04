@@ -5,6 +5,12 @@ TypeScript + Hono + React + SQLite + ChromaDB modular AI Agent.
 ## MCP servers
 Copy config/mcp/servers.example.yaml to config/mcp/servers.yaml. Configure URLs and environment-variable-backed credentials. Aether supports Streamable HTTP and stdio, startup connection, reconnect, discovery, capability routing and redacted SQLite audits. Production tool calls are deny-by-default unless a tool is listed in productionReadOnlyTools.
 
+## Long-term memory
+
+Long-term memory is user-scoped. SQLite is the source of truth; ChromaDB is an optional semantic index behind the replaceable VectorStore interface. The Memory page supports listing, filtering, creating, editing and deleting memories. If embeddings or ChromaDB are unavailable, writes remain durable in SQLite and search falls back to keyword matching. In chat, explicitly start a message with "记住" (for example, "记住：我使用 Java 21 开发 Aether") to save that fact and associate it with the current conversation. Ordinary messages are not automatically promoted to long-term memory.
+
+Configure `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY` and `EMBEDDING_MODEL` for semantic indexing and retrieval. Without them, SQLite persistence and keyword search remain available.
+
 ## Skills
 Project-level Skills live under skills/ as directories with SKILL.md. Use GET /api/skills to list, GET /api/skills/:id to read, POST /api/skills to create, and PUT /api/skills/:id to update. GET /api/skills/export/codex returns a Codex project Skill file map.
 
