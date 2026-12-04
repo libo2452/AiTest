@@ -18,7 +18,7 @@ export class WorkflowEngine {
    try {
     let output: unknown;
     if (step.type === "plugin") { if (!step.capability) throw new Error("Plugin step requires a capability"); output = await options.plugins.execute(step.capability, { message, context: options.context, previous: outputs }, { ...options.context, authorizedCapabilities: [...authorizedCapabilities] }); }
-    else if (step.type === "skill") { if (!step.skill) throw new Error("Skill step requires a skill id"); output = await options.skills.load(step.skill); const skill = output as { capabilities?: unknown }; if (Array.isArray(skill.capabilities)) for (const capability of skill.capabilities) if (typeof capability === "string") authorizedCapabilities.add(capability); }
+    else if (step.type === "skill") { if (!step.skill) throw new Error("Skill step requires a skill id"); output = await options.skills.load(step.skill); const skill = output as { capabilities?: unknown }; if (Array.isArray(skill.capabilities)) for (const capability of skill.capabilities) if (typeof capability === "string" && (!options.context.capabilityCeiling || options.context.capabilityCeiling.includes(capability))) authorizedCapabilities.add(capability); }
     else { if (!step.agent) throw new Error("Agent step requires an agent id"); output = await options.agentExecutor(step.agent, { message, context: options.context, outputs, authorizedCapabilities: [...authorizedCapabilities] }); finalOutput = output; }
     outputs[step.id] = output; steps.push({ stepId: step.id, type: step.type, status: "completed", output });
     options.onEvent?.({ type: "workflow.step.completed", workflowId: definition.id, stepId: step.id, status: "completed", durationMs: Date.now() - startedAt });

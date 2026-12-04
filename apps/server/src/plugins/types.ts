@@ -4,6 +4,8 @@ export interface PluginContext {
  mode: "automatic" | "read_only" | "human_confirmation";
  /** Capabilities explicitly granted by successfully loaded Skills in this workflow. */
  authorizedCapabilities?: string[];
+ /** Maximum capability set allowed by the selected Agent Profile. */
+ capabilityCeiling?: string[];
  /** Service-specific MCP route hints produced by ContextBuilder. */
  mcpRouting?: Array<{ provider: string; server: string; capability: string }>;
 }

@@ -60,13 +60,18 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  const definition = workflowRegistry.get(decision.workflowId);
  const environment = intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
  const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message, environment) : undefined;
+ const profileSkills = profile ? await Promise.all(profile.skillIds.map(skillId => skillLoader.load(skillId))) : [];
+ const grantedBySkills = [...new Set(profileSkills.flatMap(skill => skill.capabilities ?? []))];
+ const capabilityCeiling = profile?.allowedCapabilities ?? [];
+ const authorizedCapabilities = grantedBySkills.filter(capability => capabilityCeiling.includes(capability));
+ input.onWorkflowEvent?.({ type: "agent.profile.loaded", profileId: profile?.id, skillIds: profile?.skillIds ?? [], authorizedCapabilities, capabilityCeiling });
  const pluginRegistry = new PluginRegistry();
  const mcpManager = await getMcpManager();
  await mcpManager.connectEnabled();
  const registeredMcpTools = registerMcpPlugins(pluginRegistry, mcpManager);
  input.onWorkflowEvent?.({ type: "mcp.tools.registered", count: registeredMcpTools });
  const execution = await workflowEngine.execute(definition, input.message, {
-  plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode }, signal: input.signal,
+  plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode, authorizedCapabilities, capabilityCeiling }, signal: input.signal,
   onEvent: event => input.onWorkflowEvent?.(event),
   async agentExecutor(agentId, values) {
    const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
