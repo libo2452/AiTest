@@ -55,10 +55,12 @@ function commonHeaders(auth = true): HeadersInit {
   return headers;
 }
 function baseInfo() { return { channel_version: CHANNEL_VERSION, bot_agent: "AetherAgent/0.1.0" }; }
-async function post<T>(baseUrl: string, path: string, body: unknown): Promise<T> {
+async function post<T>(baseUrl: string, path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(45000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetch(new URL(path, baseUrl), {
     method: "POST", headers: commonHeaders(true), body: JSON.stringify({ ...body as object, base_info: baseInfo() }),
-    signal: AbortSignal.timeout(45000),
+    signal: requestSignal,
   });
   if (!response.ok) throw new Error("WeChat API HTTP " + response.status);
   const data = await response.json() as T & { ret?: number; errcode?: number; errmsg?: string };
@@ -82,33 +84,65 @@ async function sendText(credentials: Credentials, toUserId: string, text: string
     });
   }
 }
+async function processInboxMessage(messageId: string): Promise<void> {
+  const row = db.prepare("SELECT payload,status,attempts FROM channel_inbox WHERE channel='wechat-clawbot' AND message_id=?")
+    .get(messageId) as { payload: string; status: string; attempts: number } | undefined;
+  if (!row || row.status === "processed" || row.attempts >= 5) return;
+  db.prepare("UPDATE channel_inbox SET status='processing',attempts=attempts+1,last_error=NULL WHERE channel='wechat-clawbot' AND message_id=?").run(messageId);
+  try {
+    const message = JSON.parse(row.payload) as WeixinMessage;
+    if (message.message_type !== 1 || !message.from_user_id) {
+      db.prepare("UPDATE channel_inbox SET status='processed',processed_at=? WHERE channel='wechat-clawbot' AND message_id=?").run(now(), messageId);
+      return;
+    }
+    const text = extractText(message);
+    if (!text) {
+      db.prepare("UPDATE channel_inbox SET status='processed',processed_at=? WHERE channel='wechat-clawbot' AND message_id=?").run(now(), messageId);
+      return;
+    }
+    const userId = message.from_user_id;
+    let conversation = db.prepare("SELECT session_id FROM channel_conversations WHERE channel='wechat-clawbot' AND external_user_id=?").get(userId) as { session_id: string } | undefined;
+    let session = conversation ? sessions.get(conversation.session_id) : undefined;
+    if (!session) {
+      session = sessions.create({ userId: "local", channel: "wechat-clawbot", title: "微信 ClawBot · " + userId.slice(0, 20) });
+      db.prepare("INSERT INTO channel_conversations(channel,external_user_id,session_id,context_token,updated_at) VALUES('wechat-clawbot',?,?,?,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET session_id=excluded.session_id,context_token=excluded.context_token,updated_at=excluded.updated_at")
+        .run(userId, String(session.id), message.context_token ?? null, now());
+    } else if (message.context_token) {
+      db.prepare("UPDATE channel_conversations SET context_token=?,updated_at=? WHERE channel='wechat-clawbot' AND external_user_id=?").run(message.context_token, now(), userId);
+    }
+    const response = await chatRoutes.request("/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, sessionId: session.id }),
+    });
+    const result = await response.json() as { content?: string; error?: string };
+    const credentials = loadCredentials();
+    if (!credentials) throw new Error("WeChat ClawBot was disconnected while processing a message");
+    if (!response.ok) throw new Error(result.error ?? response.statusText ?? "Aether chat request failed");
+    if (result.content) await sendText(credentials, userId, result.content, message.context_token);
+    db.prepare("UPDATE channel_inbox SET status='processed',processed_at=?,last_error=NULL WHERE channel='wechat-clawbot' AND message_id=?").run(now(), messageId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    db.prepare("UPDATE channel_inbox SET status=CASE WHEN attempts>=5 THEN 'dead' ELSE 'failed' END,last_error=? WHERE channel='wechat-clawbot' AND message_id=?").run(message.slice(0, 2000), messageId);
+    throw error;
+  }
+}
 async function handleInbound(message: WeixinMessage): Promise<void> {
   if (message.message_type !== 1 || !message.from_user_id) return;
   const text = extractText(message);
   if (!text) return;
   const messageId = String(message.message_id ?? message.seq ?? "");
   if (!messageId) return;
-  const inserted = db.prepare("INSERT OR IGNORE INTO channel_inbox(channel,message_id,received_at) VALUES('wechat-clawbot',?,?)").run(messageId, now());
-  if (Number(inserted.changes) === 0) return;
-  const userId = message.from_user_id;
-  let conversation = db.prepare("SELECT session_id FROM channel_conversations WHERE channel='wechat-clawbot' AND external_user_id=?").get(userId) as { session_id: string } | undefined;
-  let session = conversation ? sessions.get(conversation.session_id) : undefined;
-  if (!session) {
-    session = sessions.create({ userId: "local", channel: "wechat-clawbot", title: "微信 ClawBot · " + userId.slice(0, 20) });
-    db.prepare("INSERT INTO channel_conversations(channel,external_user_id,session_id,context_token,updated_at) VALUES('wechat-clawbot',?,?,?,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET session_id=excluded.session_id,context_token=excluded.context_token,updated_at=excluded.updated_at")
-      .run(userId, String(session.id), message.context_token ?? null, now());
-  } else if (message.context_token) {
-    db.prepare("UPDATE channel_conversations SET context_token=?,updated_at=? WHERE channel='wechat-clawbot' AND external_user_id=?").run(message.context_token, now(), userId);
+  db.prepare("INSERT OR IGNORE INTO channel_inbox(channel,message_id,received_at,payload,status,attempts) VALUES('wechat-clawbot',?,?,?,'pending',0)")
+    .run(messageId, now(), JSON.stringify(message));
+  await processInboxMessage(messageId);
+}
+async function retryPendingInbox(): Promise<void> {
+  const rows = db.prepare("SELECT message_id FROM channel_inbox WHERE channel='wechat-clawbot' AND status IN ('pending','failed','processing') AND attempts<5 ORDER BY received_at LIMIT 20")
+    .all() as { message_id: string }[];
+  for (const row of rows) {
+    try { await processInboxMessage(row.message_id); }
+    catch (error) { console.warn("[WeChat ClawBot] inbox retry failed:", error); }
   }
-  const response = await chatRoutes.request("/chat", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: text, sessionId: session.id }),
-  });
-  const result = await response.json() as { content?: string; error?: string };
-  const credentials = loadCredentials();
-  if (!credentials) return;
-  const reply = response.ok ? result.content : "Aether 处理消息时发生错误：" + (result.error ?? response.statusText);
-  if (reply) await sendText(credentials, userId, reply, message.context_token);
 }
 async function pollLoop(signal: AbortSignal): Promise<void> {
   const credentials = loadCredentials();
@@ -117,7 +151,8 @@ async function pollLoop(signal: AbortSignal): Promise<void> {
   let cursor = setting("wechat_clawbot_updates_cursor") ?? "";
   while (!signal.aborted) {
     try {
-      const response = await post<{ msgs?: WeixinMessage[]; get_updates_buf?: string }>(credentials.baseUrl, "/ilink/bot/getupdates", { get_updates_buf: cursor });
+      await retryPendingInbox();
+      const response = await post<{ msgs?: WeixinMessage[]; get_updates_buf?: string }>(credentials.baseUrl, "/ilink/bot/getupdates", { get_updates_buf: cursor }, signal);
       if (response.get_updates_buf) cursor = response.get_updates_buf;
       for (const message of response.msgs ?? []) {
         if (signal.aborted) break;
