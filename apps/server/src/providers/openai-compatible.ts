@@ -2,8 +2,8 @@ import type { ChatRequest, ChatResponse, ModelProvider, ChatMessage } from "../c
 export class OpenAICompatibleProvider implements ModelProvider {
   constructor(private readonly baseUrl: string, private readonly apiKey: string, private readonly model: string) {}
   private validate(): void {
-    const missing = [["AI_BASE_URL", this.baseUrl], ["AI_API_KEY", this.apiKey], ["AI_MODEL", this.model]].filter(([, value]) => !String(value ?? "").trim()).map(([name]) => name);
-    if (missing.length) throw new Error("Missing model configuration: " + missing.join(", ") + ". Put these values in the repository-root .env file (next to package.json), then restart pnpm dev.");
+    const missing = [["Base URL", this.baseUrl], ["API Key", this.apiKey], ["Model identifier", this.model]].filter(([, value]) => !String(value ?? "").trim()).map(([name]) => name);
+    if (missing.length) throw new Error("Missing model configuration: " + missing.join(", ") + ". Configure the model in the Model Management page.");
   }
   private endpoint(): string { return this.baseUrl.replace(/\/$/, "") + "/chat/completions"; }
   private headers(): HeadersInit { return { "Content-Type": "application/json", Authorization: "Bearer " + this.apiKey }; }

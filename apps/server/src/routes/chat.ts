@@ -27,7 +27,7 @@ import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 import { createMemory } from "./memory.js";
 import { CodexCliAdapter } from "../agents/codex-adapter.js";
 import { loadMcpServerConfigs } from "../mcp/config.js";
-const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional() });
+const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional(), modelId: z.string().min(2).max(64).optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
 const intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
@@ -41,7 +41,7 @@ async function ensureRuntimeConfig() {
  await runtimeConfigLoad;
 }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
-async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; }): Promise<RoutedExecution> {
+async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; }): Promise<RoutedExecution> {
  let retrieval = "";
  const explicitMemory = input.message.match(/^(?:请)?(?:帮我)?记住[：:，,\s]*(.+)$/s);
  if (explicitMemory?.[1]?.trim()) {
@@ -57,7 +57,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
   if (intent.missingFields.length) retrieval += "\n\nRequired information is missing. Ask the user for: " + intent.missingFields.join(", ") + ". Do not invent it.";
-  const result = input.signal && input.onDelta ? await runtime.runStream(defaultAgent, input.message, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await runtime.run(defaultAgent, input.message, input.history, retrieval, input.onRuntimeEvent);
+  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId), tools);\n  const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, input.message, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, input.message, input.history, retrieval, input.onRuntimeEvent);
   return { result, intent };
  }
  await ensureWorkflows();
@@ -90,7 +90,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
     return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
    }
    const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: profile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy].filter(Boolean).join("\n\n") };
-   const selectedRuntime = profile?.model ? new AgentRuntime(new ConfigurableModelProvider(profile.model), tools) : runtime;
+   const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(profile?.modelId ?? input.modelId), tools);
    return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
  });
@@ -108,7 +108,7 @@ chatRoutes.post("/chat", async c => {
  const sessionId = String(session.id), history = messages.list(sessionId).map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) }));
  messages.add(sessionId, "user", parsed.data.message); const run = runs.start(sessionId, defaultAgent.id); events.add("run.started", { agentId: defaultAgent.id }, sessionId, run.id);
  try {
-  const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
+  const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
   const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
   runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id);
   return c.json({ sessionId, agentId: defaultAgent.id, ...result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
@@ -126,7 +126,7 @@ chatRoutes.post("/chat/stream", async c => {
   const send = (value: unknown) => { if (!aborter.signal.aborted) controller.enqueue(encoder.encode("data: " + JSON.stringify(value) + "\n\n")); };
   void (async () => { send({ type: "session", sessionId, agentId: defaultAgent.id, runId: run.id });
    try {
-    const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
+    const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
     const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
     runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id); send({ type: "done", result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
    } catch (error) {
