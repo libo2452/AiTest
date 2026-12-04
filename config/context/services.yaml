@@ -1,0 +1,13 @@
+# Register real services here. Keep credentials in environment variables or a secret manager.
+# Example (replace with your real service metadata):
+# services:
+#   - id: order-service
+#     name: Order Service
+#     aliases: [orders, order]
+#     environments: [test, staging, production]
+#     runtime: { language: Java, framework: Spring Boot, version: "3.x", platform: Kubernetes }
+#     repository: { url: "https://github.com/your-org/order-service", defaultBranch: main, deployCommitRequired: true }
+#     dependencies: [postgresql, redis]
+#     observability: { logService: loki, metricsService: prometheus, traceService: tempo }
+#     slo: { availabilityTarget: "99.9%", latencyP95: "300ms" }
+services: []

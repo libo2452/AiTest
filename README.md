@@ -47,3 +47,14 @@ pnpm install
 pnpm dev
 ```
 The server starts the demo MCP process on demand, discovers `search_logs` and `get_log_record`, maps them to `log.search` / `log.record`, and makes them available to incident workflows. Try a chat request mentioning the demo trace ID `7f3a9c2d1e4b5a6f`. The stdio integration test starts the same MCP server, discovers both tools, verifies direct log calls are rejected without Skill authorization, then invokes `log.search` with the Skill capability grant and checks the SQLite audit record.
+
+
+## Agent profiles and service context
+
+Agent profiles live in `config/agents/profiles.yaml`. Each profile binds intents to a workflow, execution mode, required context, recommended Skills, capabilities, and an operating policy. The runtime loads this file before routing chat messages.
+
+Service metadata lives in `config/context/services.yaml`. Register service IDs, aliases, supported environments, runtime/framework versions, repository metadata, dependencies, observability backends, and SLO targets. Do not put credentials or tokens in this file; use environment variables or a secret manager.
+
+The Context Builder adds the selected profile, incident source/environment, trace ID, service metadata, and safety flags to the workflow Agent context. Production contexts are marked read-only and automatic changes are always disabled. Plugin execution remains separately gated by capabilities granted from loaded Skills; the profile capability list is descriptive and does not grant tool access.
+
+The sample service registry is intentionally empty. Add your actual services before expecting service-specific repository, dependency, or observability context to appear.

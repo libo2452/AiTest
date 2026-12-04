@@ -6,6 +6,9 @@ import { retrieveContext } from "../core/retrieval.js";
 import { AgentRuntime, type RuntimeEvent } from "../core/runtime.js";
 import { ToolRegistry } from "../core/tool-registry.js";
 import { defaultAgent } from "../agents/default.js";
+import { AgentProfileRegistry } from "../agents/profile-registry.js";
+import { ServiceRegistry } from "../context/service-registry.js";
+import { ContextBuilder } from "../context/context-builder.js";
 import { calculatorTool } from "../tools/calculator.js";
 import { ConfigurableModelProvider } from "../providers/configurable-model.js";
 import { events, messages, runs, sessions } from "../storage/repositories.js";
@@ -26,8 +29,13 @@ const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
 const classifier = new IntentClassifier(), intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
 const skillLoader = new SkillLoader(fileURLToPath(new URL("../../../../skills/", import.meta.url)));
 const workflowDirectory = fileURLToPath(new URL("../workflows/definitions/", import.meta.url));
-let workflowLoad: Promise<void> | undefined;
+const profileRegistry = new AgentProfileRegistry(), serviceRegistry = new ServiceRegistry();
+let workflowLoad: Promise<void> | undefined, runtimeConfigLoad: Promise<void> | undefined;
 async function ensureWorkflows() { workflowLoad ??= workflowRegistry.loadYamlDirectory(workflowDirectory); await workflowLoad; }
+async function ensureRuntimeConfig() {
+ runtimeConfigLoad ??= Promise.all([profileRegistry.load(fileURLToPath(new URL("../../../../config/agents/profiles.yaml", import.meta.url))), serviceRegistry.load(fileURLToPath(new URL("../../../../config/context/services.yaml", import.meta.url)))]).then(() => undefined);
+ await runtimeConfigLoad;
+}
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
 async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; }): Promise<RoutedExecution> {
  let retrieval = "";
@@ -38,8 +46,10 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  }
  try { retrieval += await retrieveContext(input.userId, input.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
  const intent = classifier.classify(normalizeMessage({ text: input.message, channel: "web", sourceType: "chat" }));
- const decision = intentRouter.route(intent);
- input.onWorkflowEvent?.({ type: "intent.classified", intent, decision });
+ await ensureRuntimeConfig();
+ const profile = profileRegistry.findByIntent(intent.intent);
+ const decision = intentRouter.route(intent, profile);
+ input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
   if (intent.missingFields.length) retrieval += "\n\nRequired information is missing. Ask the user for: " + intent.missingFields.join(", ") + ". Do not invent it.";
   const result = input.signal && input.onDelta ? await runtime.runStream(defaultAgent, input.message, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await runtime.run(defaultAgent, input.message, input.history, retrieval, input.onRuntimeEvent);
@@ -48,6 +58,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  await ensureWorkflows();
  const definition = workflowRegistry.get(decision.workflowId);
  const environment = intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
+ const incidentContext = profile ? new ContextBuilder(serviceRegistry).build(intent, profile, input.message) : undefined;
  const pluginRegistry = new PluginRegistry();
  const mcpManager = await getMcpManager();
  await mcpManager.connectEnabled();
@@ -57,8 +68,8 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
   plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode }, signal: input.signal,
   onEvent: event => input.onWorkflowEvent?.(event),
   async agentExecutor(agentId, values) {
-   const workflowContext = retrieval + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
-   const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: agentId };
+   const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
+   const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: profile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy].filter(Boolean).join("\n\n") };
    return input.signal && input.onDelta ? runtime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : runtime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
  });

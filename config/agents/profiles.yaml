@@ -1,0 +1,31 @@
+profiles:
+  - id: production-incident
+    name: Production Incident Analyst
+    intents: [prod_incident]
+    workflowId: production-incident-workflow
+    mode: read_only
+    requiredContext: [traceId]
+    skillIds:
+      - logging/log-analysis
+      - incident/production-incident
+      - java/springboot-diagnosis
+    allowedCapabilities: [trace.query, log.search, git.source, config.query]
+    environmentPolicy: "Production is strictly read-only. Never change configuration, restart, deploy, or rollback."
+    systemPrompt: |
+      Diagnose production incidents using only collected evidence.
+      Separate facts, hypotheses, and unknowns. Correlate trace, logs, deployed commit and configuration snapshot.
+      Never claim a tool ran when it did not. Never recommend an unapproved production mutation as an executed action.
+  - id: test-incident
+    name: Test Incident Analyst
+    intents: [test_incident]
+    workflowId: test-incident-workflow
+    mode: automatic
+    requiredContext: []
+    skillIds:
+      - logging/log-analysis
+      - incident/test-incident
+      - java/springboot-diagnosis
+    allowedCapabilities: [log.search, config.query, git.source]
+    environmentPolicy: "Test diagnostics may run automatically; changes still require explicit workflow capabilities."
+    systemPrompt: |
+      Diagnose test-environment incidents. Cite concrete logs and source evidence, and clearly state unavailable data.
