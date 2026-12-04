@@ -58,7 +58,6 @@ export default function WeChatClawBotPage() {
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  const imageUrl = qrImage.startsWith("https://") || qrImage.startsWith("http://") || qrImage.startsWith("data:image/");
   return <div className="content-panel" style={{ display: "grid", gap: 18 }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <div><h2 style={{ margin: "0 0 6px" }}>微信 ClawBot</h2><p className="muted-text" style={{ margin: 0 }}>通过微信官方 ClawBot / iLink 通道，让你在微信中直接与 Aether Agent 对话。</p></div>
@@ -69,7 +68,7 @@ export default function WeChatClawBotPage() {
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="primary-button" disabled={busy || Boolean(loginId)} onClick={() => void begin()}><QrCode size={15}/> {busy ? "正在生成二维码…" : "扫码绑定微信"}</button><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={14}/> 刷新状态</button></div>}
     {loginId && <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 18, display: "grid", justifyItems: "center", gap: 10 }}>
       <strong>使用微信扫码绑定</strong>
-      {imageUrl ? <img src={qrImage} alt="微信 ClawBot 绑定二维码" style={{ width: 240, maxWidth: "100%", background: "white", padding: 8, borderRadius: 8 }} /> : <div style={{ padding: 18, background: "white", color: "#111", overflowWrap: "anywhere", maxWidth: 280 }}>{qrImage}</div>}
+      <img src={qrImage} alt="微信 ClawBot 绑定二维码" referrerPolicy="no-referrer" onError={() => setError("二维码图片加载失败，请取消后重新生成；如果仍失败，请检查服务端到 liteapp.weixin.qq.com 的网络连接。")} style={{ width: 240, maxWidth: "100%", minHeight: 240, objectFit: "contain", background: "white", padding: 8, borderRadius: 8 }} />
       <span className="muted-text">请使用微信「我 → 设置 → 插件 → 微信 ClawBot」扫码确认</span>
       <span className="status-pill">{loginStatus === "scaned" ? "已扫码，等待确认" : loginStatus === "wait" ? "等待扫码" : loginStatus}</span>
       <button className="secondary-button" onClick={() => { setLoginId(""); setQrImage(""); }}>取消绑定</button>
