@@ -37,12 +37,20 @@ POST `/api/agents/codex/execute` runs a read-only Codex CLI task, stages selecte
 
 ## Local development
 Node.js 24+, pnpm 10+, Docker for ChromaDB.
+
+ChromaDB uses **local persistent-file mode**: the Chroma service runs on the same machine and writes its database files to `./data/chroma` (configurable with `CHROMA_DATA_PATH`). The server container reaches it over the private Compose network; local development tools can reach it at `http://localhost:8000`. The port is bound to loopback only and is not exposed to the LAN. No Chroma Cloud account or remote vector database is required. Back up `data/chroma/` together with `data/aether.db`; do not commit either directory.
+
 ```bash
 cp .env.example .env
 pnpm install
+mkdir -p data/chroma
 docker compose up -d chroma
 pnpm dev
 ```
+For a full container deployment use `docker compose up -d --build`; the same host directory is mounted into Chroma so its data survives container replacement.
+
+If you previously used the named Docker volume `chroma_data`, back it up or copy its contents into `./data/chroma` before switching to this bind-mounted directory, otherwise the old vector index will not appear in the new location.
+
 Verification: `pnpm typecheck && pnpm test && pnpm build`
 
 ## End-to-end MCP demo

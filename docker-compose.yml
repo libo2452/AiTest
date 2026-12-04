@@ -13,13 +13,12 @@ services:
     restart: unless-stopped
   chroma:
     image: chromadb/chroma:1.0.15
-    volumes: ["chroma_data:/data"]
-    environment: {IS_PERSISTENT: "TRUE", PERSIST_DIRECTORY: /data}
+    volumes: ["${CHROMA_DATA_PATH:-./data/chroma}:/data"]
+    environment: {IS_PERSISTENT: "TRUE", PERSIST_DIRECTORY: /data, ANONYMIZED_TELEMETRY: "FALSE"}
+    ports: ["127.0.0.1:8000:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/heartbeat')"]
       interval: 10s
       timeout: 5s
       retries: 10
     restart: unless-stopped
-volumes:
-  chroma_data:
