@@ -15,7 +15,7 @@ import { ConfigurableModelProvider } from "../providers/configurable-model.js";
 import { events, messages, runs, sessions } from "../storage/repositories.js";
 import { currentUserId } from "../middleware/auth.js";
 import { normalizeMessage } from "../intent/normalizer.js";
-import { intentClassifier as classifier } from "../intent/classifier.js";
+import { intentClassifier as classifier, type IntentClassifier } from "../intent/classifier.js";
 import { intentRuleStore } from "../intent/rule-store.js";
 import { IntentRouter } from "../intent/router.js";
 import { PluginRegistry } from "../plugins/registry.js";
