@@ -9,6 +9,7 @@ import { defaultAgent } from "../agents/default.js";
 import { AgentProfileRegistry } from "../agents/profile-registry.js";
 import { serviceRegistry } from "../context/service-registry.js";
 import { ContextBuilder } from "../context/context-builder.js";
+import { mcpBindingRegistry } from "../mcp/bindings.js";
 import { calculatorTool } from "../tools/calculator.js";
 import { ConfigurableModelProvider } from "../providers/configurable-model.js";
 import { events, messages, runs, sessions } from "../storage/repositories.js";
@@ -33,7 +34,7 @@ const profileRegistry = new AgentProfileRegistry();
 let workflowLoad: Promise<void> | undefined, runtimeConfigLoad: Promise<void> | undefined;
 async function ensureWorkflows() { workflowLoad ??= workflowRegistry.loadYamlDirectory(workflowDirectory); await workflowLoad; }
 async function ensureRuntimeConfig() {
- runtimeConfigLoad ??= Promise.all([profileRegistry.load(fileURLToPath(new URL("../../../../config/agents/profiles.yaml", import.meta.url))), serviceRegistry.load(fileURLToPath(new URL("../../../../config/context/services.yaml", import.meta.url)))]).then(() => undefined);
+ runtimeConfigLoad ??= Promise.all([profileRegistry.load(fileURLToPath(new URL("../../../../config/agents/profiles.yaml", import.meta.url))), serviceRegistry.load(fileURLToPath(new URL("../../../../config/context/services.yaml", import.meta.url))), mcpBindingRegistry.load(fileURLToPath(new URL("../../../../config/mcp/bindings.yaml", import.meta.url)))]).then(() => undefined);
  await runtimeConfigLoad;
 }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
@@ -58,7 +59,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  await ensureWorkflows();
  const definition = workflowRegistry.get(decision.workflowId);
  const environment = intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
- const incidentContext = profile ? new ContextBuilder(serviceRegistry).build(intent, profile, input.message) : undefined;
+ const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message) : undefined;
  const pluginRegistry = new PluginRegistry();
  const mcpManager = await getMcpManager();
  await mcpManager.connectEnabled();
