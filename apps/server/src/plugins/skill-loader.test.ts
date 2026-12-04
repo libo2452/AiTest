@@ -17,3 +17,18 @@ test("rejects ZIP traversal and invalid Skill frontmatter without writing",async
  const root=await mkdtemp(join(tmpdir(),"aether-skills-"));
  try {const loader=new SkillLoader(root);const traversal=zipSync({"../escape/SKILL.md":strToU8("---\nname: x\ndescription: y\n---\n")});await assert.rejects(()=>loader.importZip(traversal),/unsafe path/);const invalid=zipSync({"bad/SKILL.md":strToU8("# no frontmatter")});await assert.rejects(()=>loader.importZip(invalid),/frontmatter/);assert.deepEqual(await loader.list(),[]);}finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("lists and edits individual text assets while rejecting traversal",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"aether-skill-assets-"));
+ try{
+  const loader=new SkillLoader(root);
+  await loader.save("team/oncall","---\nname: oncall\ndescription: On call\n---\n# On call\n");
+  await loader.writeAsset("team/oncall","references/runbook.md","# Runbook\n");
+  const files=await loader.listFiles("team/oncall");
+  assert.deepEqual(files.map(x=>x.path),["SKILL.md","references/runbook.md"]);
+  assert.equal((await loader.readAsset("team/oncall","references/runbook.md")).content,"# Runbook\n");
+  await loader.writeAsset("team/oncall","references/runbook.md","# Updated\n");
+  assert.equal((await loader.readAsset("team/oncall","references/runbook.md")).content,"# Updated\n");
+  await assert.rejects(()=>loader.readAsset("team/oncall","../outside.txt"),/Invalid Skill file path/);
+ }finally{await rm(root,{recursive:true,force:true});}
+});

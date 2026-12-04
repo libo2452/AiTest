@@ -23,3 +23,11 @@ test("classifies test incidents for automatic diagnostics", () => {
  assert.equal(intent.intent, "test_incident");
  assert.equal(new IntentRouter().route(intent).mode, "automatic");
 });
+
+test("supports custom intent rules with AND matching",()=>{
+ const classifier=new IntentClassifier([{intent:"order_timeout",confidence:.9,patterns:[/订单|order/i,/超时|timeout/i],capabilities:["log.search"]}]);
+ const both=classifier.classify(normalizeMessage({text:"订单服务 timeout"}));
+ assert.equal(both.intent,"order_timeout");
+ const one=classifier.classify(normalizeMessage({text:"订单查询"}));
+ assert.equal(one.intent,"general_chat");
+});
