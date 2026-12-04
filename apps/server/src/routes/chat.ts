@@ -41,7 +41,7 @@ async function ensureRuntimeConfig() {
  await runtimeConfigLoad;
 }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
-async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; workflowId?: string; environment?: string; }): Promise<RoutedExecution> {
+async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
  let retrieval = "";
  const explicitMemory = input.message.match(/^(?:请)?(?:帮我)?记住[：:，,\s]*(.+)$/s);
  if (explicitMemory?.[1]?.trim()) {
