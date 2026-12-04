@@ -201,13 +201,13 @@ export async function fetchWeChatQrImage(loginId: string): Promise<{ bytes: Uint
   if (!login) throw new Error("Login session expired; please generate a new QR code");
   const source = login.image;
   if (source.startsWith("data:image/")) {
-    const match = source.match(/^data:(image\\/[a-zA-Z0-9.+-]+);base64,([\\s\\S]+)$/);
+    const comma = source.indexOf(","); const contentType = source.slice(5, comma).split(";")[0]; if (comma < 0 || !contentType.startsWith("image/")) throw new Error("Invalid WeChat QR image data"); const bytes = Buffer.from(source.slice(comma + 1), "base64"); if (bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is too large"); return { bytes, contentType };
     if (!match) throw new Error("Invalid WeChat QR image data");
     const bytes = Buffer.from(match[2], "base64");
     if (bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is too large");
     return { bytes, contentType: match[1] };
   }
-  if (!/^https:\\/\\//i.test(source)) {
+  if (!source.startsWith("https://")) {
     const bytes = Buffer.from(source, "base64");
     if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("Invalid WeChat QR image payload");
     return { bytes, contentType: "image/png" };

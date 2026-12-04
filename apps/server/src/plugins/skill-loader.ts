@@ -23,7 +23,10 @@ function validateZipDirectory(data:Uint8Array){
  if(cursor>offset+size)throw new Error("Invalid ZIP central directory bounds");
 }
 function validateId(id:string){if(!/^[a-z0-9][a-z0-9-_/]*$/i.test(id)||id.split("/").includes(".."))throw new Error("Invalid skill id");return id;}
-function parseMetadata(content:string){const match=content.match(/^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/);if(!match)throw new Error("SKILL.md must start with YAML frontmatter");const data=parse(match[1]) as Record<string,unknown>;if(typeof data?.name!=="string"||typeof data?.description!=="string")throw new Error("Skill frontmatter requires name and description");const capabilities=Array.isArray(data.capabilities)?data.capabilities.filter((value):value is string=>typeof value==="string"):[];if(Array.isArray(data.capabilities)&&capabilities.length!==data.capabilities.length)throw new Error("Skill capabilities must be strings");return{name:data.name,description:data.description,capabilities};}
+function parseMetadata(content:string){const match=content.match(/^---\s*
+([\s\S]*?)
+---\s*(?:
+|$)/);if(!match)throw new Error("SKILL.md must start with YAML frontmatter");const data=parse(match[1]) as Record<string,unknown>;if(typeof data?.name!=="string"||typeof data?.description!=="string")throw new Error("Skill frontmatter requires name and description");const capabilities=Array.isArray(data.capabilities)?data.capabilities.filter((value):value is string=>typeof value==="string"):[];if(Array.isArray(data.capabilities)&&capabilities.length!==data.capabilities.length)throw new Error("Skill capabilities must be strings");return{name:data.name,description:data.description,capabilities};}
 export class SkillLoader{
  constructor(private root:string){}
  async load(id:string):Promise<SkillDocument>{validateId(id);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");const content=await readFile(path,"utf8");return{id,path,content,...parseMetadata(content)};}
