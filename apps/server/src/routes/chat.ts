@@ -91,7 +91,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
     return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
    }
    const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: profile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy].filter(Boolean).join("\n\n") };
-   const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(profile?.modelId ?? input.modelId), tools);
+   const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? profile?.modelId), tools);
    return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
  });
