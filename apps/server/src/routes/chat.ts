@@ -119,7 +119,7 @@ chatRoutes.post("/workflows/:id/runs", async c => {
  const body = await c.req.json().catch(() => ({})) as { message?: unknown; sessionId?: unknown; environment?: unknown; modelId?: unknown };
  const message = typeof body.message === "string" ? body.message.trim() : "";
  if (!message || message.length > 20000) return c.json({ error: "测试消息不能为空且不能超过 20000 字符" }, 400);
- const environment = ["test","staging","production"].includes(String(body.environment)) ? String(body.environment) : "test";
+ const environment: "test" | "staging" | "production" = ["test","staging","production"].includes(String(body.environment)) ? body.environment as "test" | "staging" | "production" : "test";
  const userId = currentUserId(c);
  let session = typeof body.sessionId === "string" ? sessions.get(body.sessionId) : undefined;
  if (body.sessionId && (!session || session.user_id !== userId)) return c.json({ error: "Session not found" }, 404);
@@ -145,7 +145,7 @@ chatRoutes.post("/workflows/:id/runs", async c => {
   const aborted = aborter.signal.aborted || (error instanceof Error && error.name === "AbortError");
   const reason = aborted ? "Workflow execution cancelled" : error instanceof Error ? error.message : "Workflow execution failed";
   runs.fail(run.id, reason); events.add(aborted ? "run.cancelled" : "run.failed", { error: reason }, sessionId, run.id);
-  return c.json({ runId: run.id, sessionId, error: reason }, aborted ? 499 : 502);
+  return c.json({ runId: run.id, sessionId, error: reason }, aborted ? 400 : 502);
  } finally { c.req.raw.signal.removeEventListener("abort", abort); }
 });
 chatRoutes.post("/chat/stream", async c => {
