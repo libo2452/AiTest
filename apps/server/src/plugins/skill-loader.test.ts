@@ -25,7 +25,7 @@ test("lists and edits individual text assets while rejecting traversal",async()=
   await loader.save("team/oncall","---\nname: oncall\ndescription: On call\n---\n# On call\n");
   await loader.writeAsset("team/oncall","references/runbook.md","# Runbook\n");
   const files=await loader.listFiles("team/oncall");
-  assert.deepEqual(files.map(x=>x.path),["SKILL.md","references/runbook.md"]);
+  assert.deepEqual(files.map(x=>x.path),["references/runbook.md","SKILL.md"]);
   assert.equal((await loader.readAsset("team/oncall","references/runbook.md")).content,"# Runbook\n");
   await loader.writeAsset("team/oncall","references/runbook.md","# Updated\n");
   assert.equal((await loader.readAsset("team/oncall","references/runbook.md")).content,"# Updated\n");
