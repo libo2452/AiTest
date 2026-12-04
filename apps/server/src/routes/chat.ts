@@ -28,6 +28,15 @@ import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 import { createMemory } from "./memory.js";
 import { CodexCliAdapter } from "../agents/codex-adapter.js";
 import { loadMcpServerConfigs } from "../mcp/config.js";
+function explicitMemoryContent(message: string): string | undefined {
+ const value = message.trim();
+ const leading = value.match(/^(?:请)?(?:帮我)?(?:记住|记下来|记一下|记下|写入记忆|保存到记忆(?:中)?)[：:，,\\s]+([\\s\\S]+)$/);
+ if (leading?.[1]?.trim()) return leading[1].trim().replace(/[。！!]+$/, "");
+ const trailing = value.match(/^(?:请)?(?:帮我)?(?:把|将)?([\\s\\S]+?)(?:记下来|记下|记一下|记住|写入记忆|保存到记忆(?:中)?)[。！!？?]*$/);
+ if (trailing?.[1]?.trim()) return trailing[1].trim().replace(/[，,：:]$/, "");
+ return undefined;
+}
+
 const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional(), modelId: z.string().min(2).max(64).optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
