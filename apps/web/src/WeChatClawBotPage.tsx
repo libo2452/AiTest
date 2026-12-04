@@ -111,8 +111,8 @@ export default function WeChatClawBotPage() {
     {error && <div className="error-banner">{error}</div>}
     {notice && <div className="model-result success">{notice}</div>}
     <div style={{ display: "grid", gap: 8, border: "1px solid var(--border)", borderRadius: 10, padding: 14 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><strong>扫码诊断日志</strong><div style={{ display: "flex", gap: 8 }}><button className="secondary-button" onClick={() => { void navigator.clipboard?.writeText(diagnostics.join("\\n")); }}>复制日志</button><button className="secondary-button" onClick={() => setDiagnostics([])}>清空</button></div></div>
-      {diagnostics.length ? <pre style={{ margin: 0, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>{diagnostics.join("\\n")}</pre> : <span className="muted-text">尚无诊断记录。点击“扫码绑定微信”后，这里会显示二维码接口、图片加载和扫码轮询状态。</span>}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><strong>扫码诊断日志</strong><div style={{ display: "flex", gap: 8 }}><button className="secondary-button" onClick={() => { void navigator.clipboard?.writeText(diagnostics.join("\n")); }}>复制日志</button><button className="secondary-button" onClick={() => setDiagnostics([])}>清空</button></div></div>
+      {diagnostics.length ? <pre style={{ margin: 0, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>{diagnostics.join("\n")}</pre> : <span className="muted-text">尚无诊断记录。点击“扫码绑定微信”后，这里会显示二维码接口、图片加载和扫码轮询状态。</span>}
     </div>
     <div style={{ display: "grid", gap: 8, padding: 14, background: "#0d1526", borderRadius: 9 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ShieldCheck size={16}/><strong>接入说明</strong></div>
