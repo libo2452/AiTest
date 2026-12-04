@@ -2,6 +2,10 @@
 
 TypeScript + Hono + React + SQLite + ChromaDB modular AI Agent.
 
+## WeChat ClawBot channel
+
+The Channels page supports direct WeChat ClawBot binding through Tencent's iLink protocol. Configure `CHANNEL_CREDENTIALS_KEY` in the root `.env` (at least 24 characters) before scanning the QR code. Bot credentials are encrypted with AES-256-GCM in SQLite. Incoming private text messages and voice transcripts are routed into isolated `wechat-clawbot` sessions and handled by the same Aether chat runtime; text replies are sent back with the inbound context token. The current integration is text-first; image/video/file transfer and multimodal processing are not included yet. See [Tencent openclaw-weixin protocol](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md) for the upstream protocol.
+
 ## MCP servers
 Copy config/mcp/servers.example.yaml to config/mcp/servers.yaml. Configure URLs and environment-variable-backed credentials. Aether supports Streamable HTTP and stdio, startup connection, reconnect, discovery, capability routing and redacted SQLite audits. Production tool calls are deny-by-default unless a tool is listed in productionReadOnlyTools.
 

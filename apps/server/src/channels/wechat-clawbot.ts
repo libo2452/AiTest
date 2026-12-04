@@ -1,0 +1,190 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from "node:crypto";
+import { db, now } from "../storage/database.js";
+import { sessions } from "../storage/repositories.js";
+import { chatRoutes } from "../routes/chat.js";
+
+const API_BASE = "https://ilinkai.weixin.qq.com";
+const CHANNEL_VERSION = "3.0.1";
+const APP_CLIENT_VERSION = String(0x00030001);
+type Credentials = { botToken: string; botId: string; baseUrl: string; userId: string };
+type PendingLogin = { qrcode: string; image: string; baseUrl: string; status: string; redirectHost?: string };
+type WeixinItem = { type?: number; text_item?: { text?: string }; voice_item?: { text?: string } };
+type WeixinMessage = { message_id?: number; seq?: number; message_type?: number; message_state?: number; from_user_id?: string; context_token?: string; item_list?: WeixinItem[] };
+const pending = new Map<string, PendingLogin>();
+let monitor: AbortController | undefined;
+let monitorTask: Promise<void> | undefined;
+
+function setting(key: string): string | undefined {
+  return (db.prepare("SELECT value FROM app_settings WHERE key=?").get(key) as { value: string } | undefined)?.value;
+}
+function saveSetting(key: string, value: string): void {
+  db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(key, value, now());
+}
+function credentialKey(): Buffer {
+  const secret = process.env.CHANNEL_CREDENTIALS_KEY;
+  if (!secret || secret.length < 24) throw new Error("请在 .env 中配置至少 24 个字符的 CHANNEL_CREDENTIALS_KEY，用于加密微信 Bot 凭据");
+  return createHash("sha256").update(secret).digest();
+}
+function saveCredentials(value: Credentials): void {
+  const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", credentialKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  saveSetting("wechat_clawbot_credentials", Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64"));
+}
+function loadCredentials(): Credentials | undefined {
+  const encoded = setting("wechat_clawbot_credentials");
+  if (!encoded) return undefined;
+  const raw = Buffer.from(encoded, "base64");
+  if (raw.length < 29) throw new Error("Stored WeChat credentials are invalid");
+  const decipher = createDecipheriv("aes-256-gcm", credentialKey(), raw.subarray(0, 12));
+  decipher.setAuthTag(raw.subarray(12, 28));
+  return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8")) as Credentials;
+}
+function commonHeaders(auth = true): HeadersInit {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "iLink-App-Id": "bot",
+    "iLink-App-ClientVersion": APP_CLIENT_VERSION,
+    "X-WECHAT-UIN": Buffer.from(String(randomInt(0, 0x100000000))).toString("base64"),
+  };
+  if (auth) {
+    const creds = loadCredentials();
+    if (!creds) throw new Error("WeChat ClawBot is not connected");
+    headers.AuthorizationType = "ilink_bot_token";
+    headers.Authorization = "Bearer " + creds.botToken;
+  }
+  return headers;
+}
+function baseInfo() { return { channel_version: CHANNEL_VERSION, bot_agent: "AetherAgent/0.1.0" }; }
+async function post<T>(baseUrl: string, path: string, body: unknown): Promise<T> {
+  const response = await fetch(new URL(path, baseUrl), {
+    method: "POST", headers: commonHeaders(true), body: JSON.stringify({ ...body as object, base_info: baseInfo() }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!response.ok) throw new Error("WeChat API HTTP " + response.status);
+  const data = await response.json() as T & { ret?: number; errcode?: number; errmsg?: string };
+  if (data.ret !== undefined && data.ret !== 0) throw new Error(data.errmsg || "WeChat API returned " + data.ret);
+  if (data.errcode !== undefined && data.errcode !== 0) throw new Error(data.errmsg || "WeChat API error " + data.errcode);
+  return data;
+}
+export function extractText(message: WeixinMessage): string {
+  return (message.item_list ?? []).map(item => item.type === 1 ? item.text_item?.text ?? "" : item.type === 3 ? item.voice_item?.text ?? "" : "").filter(Boolean).join("\n").trim();
+}
+function persistCursor(cursor: string): void { saveSetting("wechat_clawbot_updates_cursor", cursor); }
+async function sendText(credentials: Credentials, toUserId: string, text: string, contextToken?: string): Promise<void> {
+  const parts = text.match(/[\s\S]{1,3000}/g) ?? [text];
+  for (const part of parts) {
+    await post(credentials.baseUrl, "/ilink/bot/sendmessage", {
+      msg: {
+        from_user_id: "", to_user_id: toUserId, client_id: crypto.randomUUID(),
+        message_type: 2, message_state: 2, ...(contextToken ? { context_token: contextToken } : {}),
+        item_list: [{ type: 1, text_item: { text: part } }],
+      },
+    });
+  }
+}
+async function handleInbound(message: WeixinMessage): Promise<void> {
+  if (message.message_type !== 1 || !message.from_user_id) return;
+  const text = extractText(message);
+  if (!text) return;
+  const messageId = String(message.message_id ?? message.seq ?? "");
+  if (!messageId) return;
+  const inserted = db.prepare("INSERT OR IGNORE INTO channel_inbox(channel,message_id,received_at) VALUES('wechat-clawbot',?,?)").run(messageId, now());
+  if (Number(inserted.changes) === 0) return;
+  const userId = message.from_user_id;
+  let conversation = db.prepare("SELECT session_id FROM channel_conversations WHERE channel='wechat-clawbot' AND external_user_id=?").get(userId) as { session_id: string } | undefined;
+  let session = conversation ? sessions.get(conversation.session_id) : undefined;
+  if (!session) {
+    session = sessions.create({ userId: "local", channel: "wechat-clawbot", title: "微信 ClawBot · " + userId.slice(0, 20) });
+    db.prepare("INSERT INTO channel_conversations(channel,external_user_id,session_id,context_token,updated_at) VALUES('wechat-clawbot',?,?,?,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET session_id=excluded.session_id,context_token=excluded.context_token,updated_at=excluded.updated_at")
+      .run(userId, String(session.id), message.context_token ?? null, now());
+  } else if (message.context_token) {
+    db.prepare("UPDATE channel_conversations SET context_token=?,updated_at=? WHERE channel='wechat-clawbot' AND external_user_id=?").run(message.context_token, now(), userId);
+  }
+  const response = await chatRoutes.request("/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: text, sessionId: session.id }),
+  });
+  const result = await response.json() as { content?: string; error?: string };
+  const credentials = loadCredentials();
+  if (!credentials) return;
+  const reply = response.ok ? result.content : "Aether 处理消息时发生错误：" + (result.error ?? response.statusText);
+  if (reply) await sendText(credentials, userId, reply, message.context_token);
+}
+async function pollLoop(signal: AbortSignal): Promise<void> {
+  const credentials = loadCredentials();
+  if (!credentials) return;
+  try { await post(credentials.baseUrl, "/ilink/bot/msg/notifystart", {}); } catch (error) { console.warn("[WeChat ClawBot] notifyStart failed:", error); }
+  let cursor = setting("wechat_clawbot_updates_cursor") ?? "";
+  while (!signal.aborted) {
+    try {
+      const response = await post<{ msgs?: WeixinMessage[]; get_updates_buf?: string }>(credentials.baseUrl, "/ilink/bot/getupdates", { get_updates_buf: cursor });
+      if (response.get_updates_buf) cursor = response.get_updates_buf;
+      for (const message of response.msgs ?? []) {
+        if (signal.aborted) break;
+        try { await handleInbound(message); } catch (error) { console.error("[WeChat ClawBot] message handling failed:", error); }
+      }
+      if (response.get_updates_buf) persistCursor(cursor);
+    } catch (error) {
+      if (signal.aborted) break;
+      console.warn("[WeChat ClawBot] polling failed:", error);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+  }
+  try { await post(credentials.baseUrl, "/ilink/bot/msg/notifystop", {}); } catch {}
+}
+export function startWeChatMonitor(): void {
+  if (monitor && !monitor.signal.aborted) return;
+  monitor = new AbortController();
+  monitorTask = pollLoop(monitor.signal).catch(error => console.error("[WeChat ClawBot] monitor stopped:", error));
+}
+export async function stopWeChatMonitor(): Promise<void> {
+  monitor?.abort();
+  await monitorTask?.catch(() => undefined);
+  monitor = undefined; monitorTask = undefined;
+}
+export function wechatStatus() {
+  const credentials = loadCredentials();
+  return { connected: Boolean(credentials), botId: credentials?.botId, userId: credentials?.userId, polling: Boolean(monitor && !monitor.signal.aborted) };
+}
+export async function beginWeChatLogin(): Promise<{ loginId: string; qrCode: string; qrImage: string }> {
+  const response = await fetch(API_BASE + "/ilink/bot/get_bot_qrcode?bot_type=3", {
+    method: "POST", headers: {
+      "Content-Type": "application/json", AuthorizationType: "ilink_bot_token",
+      "iLink-App-Id": "bot", "iLink-App-ClientVersion": APP_CLIENT_VERSION,
+      "X-WECHAT-UIN": Buffer.from(String(randomInt(0, 0x100000000))).toString("base64"),
+    }, body: JSON.stringify({ local_token_list: [] }), signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error("Unable to create WeChat QR code: HTTP " + response.status);
+  const result = await response.json() as { qrcode?: string; qrcode_img_content?: string };
+  if (!result.qrcode || !result.qrcode_img_content) throw new Error("WeChat did not return a QR code");
+  const loginId = crypto.randomUUID();
+  pending.set(loginId, { qrcode: result.qrcode, image: result.qrcode_img_content, baseUrl: API_BASE, status: "wait" });
+  return { loginId, qrCode: result.qrcode, qrImage: result.qrcode_img_content };
+}
+export async function pollWeChatLogin(loginId: string, verifyCode?: string): Promise<{ status: string; connected: boolean; redirectHost?: string }> {
+  const login = pending.get(loginId);
+  if (!login) throw new Error("Login session expired; please generate a new QR code");
+  const url = new URL("/ilink/bot/get_qrcode_status", login.baseUrl);
+  url.searchParams.set("qrcode", login.qrcode);\n  if (verifyCode) url.searchParams.set("verify_code", verifyCode);
+  const headers: Record<string, string> = { "iLink-App-Id": "bot", "iLink-App-ClientVersion": APP_CLIENT_VERSION };
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(40000) });
+  if (!response.ok) throw new Error("WeChat QR status HTTP " + response.status);
+  const result = await response.json() as { status?: string; bot_token?: string; ilink_bot_id?: string; baseurl?: string; ilink_user_id?: string; redirect_host?: string };
+  login.status = result.status ?? "wait";
+  if (login.status === "scaned_but_redirect" && result.redirect_host) login.baseUrl = "https://" + result.redirect_host;
+  if (login.status === "confirmed") {
+    if (!result.bot_token || !result.ilink_bot_id || !result.ilink_user_id) throw new Error("WeChat login response is missing required credentials");
+    saveCredentials({ botToken: result.bot_token, botId: result.ilink_bot_id, baseUrl: result.baseurl || login.baseUrl, userId: result.ilink_user_id });
+    pending.delete(loginId);
+    startWeChatMonitor();
+    return { status: "confirmed", connected: true };
+  }
+  if (login.status === "expired" || login.status === "verify_code_blocked") {
+    pending.delete(loginId);
+  }
+  return { status: login.status, connected: false, ...(login.redirectHost ? { redirectHost: login.redirectHost } : {}) };
+}
+export async function disconnectWeChat(): Promise<void> {
+  await stopWeChatMonitor();
+  db.prepare("DELETE FROM app_settings WHERE key IN ('wechat_clawbot_credentials','wechat_clawbot_updates_cursor')").run();
+}

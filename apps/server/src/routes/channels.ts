@@ -1,1 +1,35 @@
-import{Hono}from"hono";import{GenericWebhookAdapter}from"../channels/webhook.js";import{chatRoutes}from"./chat.js";import{sessions}from"../storage/repositories.js";export const channelRoutes=new Hono();const adapter=new GenericWebhookAdapter();channelRoutes.post("/channels/webhook/:token",async c=>{if(!process.env.WEBHOOK_TOKEN||c.req.param("token")!==process.env.WEBHOOK_TOKEN)return c.json({error:"Unauthorized"},401);try{const m=await adapter.parse(c.req.raw);let s=sessions.list("local").find(x=>x.channel===m.channel&&x.title===m.externalChatId);s??=sessions.create({userId:"local",channel:m.channel,title:m.externalChatId});const r=await chatRoutes.request("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:m.text,sessionId:s.id})});return new Response(await r.text(),{status:r.status,headers:{"Content-Type":"application/json"}});}catch(e){return c.json({error:e instanceof Error?e.message:"Invalid webhook"},400);}});
+import { Hono } from "hono";
+import { GenericWebhookAdapter } from "../channels/webhook.js";
+import { beginWeChatLogin, disconnectWeChat, pollWeChatLogin, startWeChatMonitor, wechatStatus } from "../channels/wechat-clawbot.js";
+import { chatRoutes } from "./chat.js";
+import { sessions } from "../storage/repositories.js";
+
+export const channelRoutes = new Hono();
+const adapter = new GenericWebhookAdapter();
+channelRoutes.post("/channels/webhook/:token", async c => {
+  if (!process.env.WEBHOOK_TOKEN || c.req.param("token") !== process.env.WEBHOOK_TOKEN) return c.json({ error: "Unauthorized" }, 401);
+  try {
+    const m = await adapter.parse(c.req.raw);
+    let session = sessions.list("local").find(x => x.channel === m.channel && x.title === m.externalChatId);
+    session ??= sessions.create({ userId: "local", channel: m.channel, title: m.externalChatId });
+    const response = await chatRoutes.request("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: m.text, sessionId: session.id }) });
+    return new Response(await response.text(), { status: response.status, headers: { "Content-Type": "application/json" } });
+  } catch (error) { return c.json({ error: error instanceof Error ? error.message : "Invalid webhook" }, 400); }
+});
+
+channelRoutes.get("/channels/wechat-clawbot/status", c => {
+  try { return c.json(wechatStatus()); }
+  catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to read channel status" }, 500); }
+});
+channelRoutes.post("/channels/wechat-clawbot/login", async c => {
+  try { return c.json(await beginWeChatLogin(), 201); }
+  catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to start WeChat login" }, 502); }
+});
+channelRoutes.get("/channels/wechat-clawbot/login/:id", async c => {
+  try { return c.json(await pollWeChatLogin(c.req.param("id"), c.req.query("verifyCode"))); }
+  catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to poll WeChat login" }, 502); }
+});
+channelRoutes.post("/channels/wechat-clawbot/disconnect", async c => {
+  try { await disconnectWeChat(); return c.json({ ok: true, connected: false }); }
+  catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to disconnect WeChat" }, 500); }
+});
