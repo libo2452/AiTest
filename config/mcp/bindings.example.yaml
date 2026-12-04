@@ -1,10 +1,14 @@
-# Map service observability provider IDs to named MCP servers.
-# The server value must match an id in config/mcp/servers.yaml.
-# A binding is routing metadata only; it does NOT grant tool access.
-# Skill capability grants and MCP productionReadOnlyTools remain mandatory.
+# Service observability provider IDs are mapped by environment.
+# Server IDs must match config/mcp/servers.yaml. These bindings route only;
+# Skill grants and MCP productionReadOnlyTools still authorize every call.
 bindings:
   - provider: loki
     server: remote-logs
+    environments: [production]
+    capabilities: [log.search, log.record]
+  - provider: loki
+    server: demo-logs
+    environments: [test, staging]
     capabilities: [log.search, log.record]
   - provider: prometheus
     server: remote-metrics

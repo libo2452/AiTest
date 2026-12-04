@@ -59,7 +59,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  await ensureWorkflows();
  const definition = workflowRegistry.get(decision.workflowId);
  const environment = intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
- const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message) : undefined;
+ const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message, environment) : undefined;
  const pluginRegistry = new PluginRegistry();
  const mcpManager = await getMcpManager();
  await mcpManager.connectEnabled();

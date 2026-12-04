@@ -14,8 +14,8 @@ export interface IncidentContext {
 }
 export class ContextBuilder {
   constructor(private readonly services: ServiceRegistry, private readonly bindings?: McpBindingRegistry) {}
-  build(intent: IntentResult, profile: AgentProfile, message = ""): IncidentContext {
-    const environment = intent.context.environment ?? "unknown";
+  build(intent: IntentResult, profile: AgentProfile, message = "", environmentOverride?: string): IncidentContext {
+    const environment = environmentOverride ?? intent.context.environment ?? "unknown";
     const service = this.services.find(intent.context.service) ?? this.services.findMentioned(message);
     const serviceAllowed = !service || environment === "unknown" || service.environments.includes(environment as "test" | "staging" | "production");
     const serviceId = intent.context.service ?? (serviceAllowed ? service?.id : undefined);
