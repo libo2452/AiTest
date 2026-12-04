@@ -12,12 +12,38 @@ export default function WeChatClawBotPage() {
   const [status, setStatus] = useState<Status>({ connected: false, polling: false });
   const [loginId, setLoginId] = useState("");
   const [qrImage, setQrImage] = useState("");
+  const [qrSrc, setQrSrc] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
   const [loginStatus, setLoginStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const refresh = async () => { const data = await request("/channels/wechat-clawbot/status"); setStatus(data); };
   useEffect(() => { void refresh().catch(e => setError(String(e))); }, []);
+  useEffect(() => {
+    if (!qrImage) { setQrSrc(""); return; }
+    let cancelled = false;
+    let objectUrl = "";
+    setQrLoading(true);
+    setQrSrc("");
+    void fetch(qrImage, { credentials: "same-origin", cache: "no-store" }).then(async response => {
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error ?? `二维码加载失败：HTTP ${response.status}`);
+      }
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!contentType.startsWith("image/")) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error ?? "服务端返回的内容不是二维码图片");
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("二维码图片内容为空");
+      objectUrl = URL.createObjectURL(blob);
+      if (!cancelled) setQrSrc(objectUrl);
+    }).catch(error => { if (!cancelled) setError(error instanceof Error ? error.message : String(error)); })
+      .finally(() => { if (!cancelled) setQrLoading(false); });
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [qrImage]);
   useEffect(() => {
     if (!loginId) return;
     let stopped = false;
@@ -68,7 +94,7 @@ export default function WeChatClawBotPage() {
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="primary-button" disabled={busy || Boolean(loginId)} onClick={() => void begin()}><QrCode size={15}/> {busy ? "正在生成二维码…" : "扫码绑定微信"}</button><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={14}/> 刷新状态</button></div>}
     {loginId && <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 18, display: "grid", justifyItems: "center", gap: 10 }}>
       <strong>使用微信扫码绑定</strong>
-      <img src={qrImage} alt="微信 ClawBot 绑定二维码" referrerPolicy="no-referrer" onError={() => setError("二维码图片加载失败，请取消后重新生成；如果仍失败，请检查服务端到 liteapp.weixin.qq.com 的网络连接。")} style={{ width: 240, maxWidth: "100%", minHeight: 240, objectFit: "contain", background: "white", padding: 8, borderRadius: 8 }} />
+      {qrLoading ? <div style={{ width: 240, height: 240, display: "grid", placeItems: "center" }}>正在加载二维码…</div> : qrSrc ? <img src={qrSrc} alt="微信 ClawBot 绑定二维码" style={{ width: 240, maxWidth: "100%", minHeight: 240, objectFit: "contain", background: "white", padding: 8, borderRadius: 8 }} /> : <div style={{ width: 240, minHeight: 80, display: "grid", placeItems: "center" }} className="muted-text">二维码暂不可用，请查看错误信息后重新生成</div>}
       <span className="muted-text">请使用微信「我 → 设置 → 插件 → 微信 ClawBot」扫码确认</span>
       <span className="status-pill">{loginStatus === "scaned" ? "已扫码，等待确认" : loginStatus === "wait" ? "等待扫码" : loginStatus}</span>
       <button className="secondary-button" onClick={() => { setLoginId(""); setQrImage(""); }}>取消绑定</button>
