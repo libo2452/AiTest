@@ -31,3 +31,18 @@ test("rejects unsafe API key environment variable names", () => {
     model: { baseUrl: "https://api.example.com/v1", model: "example-chat", apiKeyEnv: "API_KEY; process.env.X" }
   }));
 });
+
+test("supports Codex channel without a model API key and rejects mixed configuration", () => {
+  const registry = new AgentProfileRegistry();
+  const profile = registry.save({
+    id: "codex-channel-test", name: "Codex Channel Test", intents: ["codex_channel_test"], mode: "read_only",
+    channel: { type: "codex" }, requiredContext: [], skillIds: ["logging/log-analysis"], allowedCapabilities: ["log.search"]
+  });
+  assert.equal(profile.channel.type, "codex");
+  assert.equal(profile.model, undefined);
+  registry.remove("codex-channel-test");
+  assert.throws(() => registry.save({
+    id: "codex-model-mix", name: "Codex Model Mix", intents: ["codex_model_mix"], mode: "read_only",
+    channel: { type: "codex" }, model: { baseUrl: "https://api.example.com/v1", model: "test", apiKeyEnv: "TEST_KEY" }
+  }));
+});

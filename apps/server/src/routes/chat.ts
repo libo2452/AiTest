@@ -81,7 +81,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
     const configs = await loadMcpServerConfigs();
     const codex = new CodexCliAdapter(skillLoader, configs, mcpManager);
     const codexResult = await codex.execute({
-     prompt: [profile.systemPrompt, profile.environmentPolicy, workflowContext, "User task:\n" + input.message].filter(Boolean).join("\n\n"),
+     prompt: [defaultAgent.systemPrompt, profile.systemPrompt, profile.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + message.content).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
      skills: profile.skillIds, authorizedCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
      signal: input.signal, onDelta: input.onDelta
     });
