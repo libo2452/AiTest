@@ -201,11 +201,13 @@ export async function fetchWeChatQrImage(loginId: string): Promise<{ bytes: Uint
   if (!login) throw new Error("Login session expired; please generate a new QR code");
   const source = login.image;
   if (source.startsWith("data:image/")) {
-    const comma = source.indexOf(","); const contentType = source.slice(5, comma).split(";")[0]; if (comma < 0 || !contentType.startsWith("image/")) throw new Error("Invalid WeChat QR image data"); const bytes = Buffer.from(source.slice(comma + 1), "base64"); if (bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is too large"); return { bytes, contentType };
-    if (!match) throw new Error("Invalid WeChat QR image data");
-    const bytes = Buffer.from(match[2], "base64");
-    if (bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is too large");
-    return { bytes, contentType: match[1] };
+    const comma = source.indexOf(",");
+    if (comma < 0) throw new Error("Invalid WeChat QR image data");
+    const contentType = source.slice(5, comma).split(";")[0] ?? "image/png";
+    if (!contentType.startsWith("image/")) throw new Error("Invalid WeChat QR image data");
+    const bytes = Buffer.from(source.slice(comma + 1), "base64");
+    if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is empty or too large");
+    return { bytes, contentType };
   }
   if (!source.startsWith("https://")) {
     const bytes = Buffer.from(source, "base64");
@@ -213,15 +215,11 @@ export async function fetchWeChatQrImage(loginId: string): Promise<{ bytes: Uint
     return { bytes, contentType: "image/png" };
   }
   const url = new URL(source);
-  if (url.hostname !== "liteapp.weixin.qq.com" && !url.hostname.endsWith(".weixin.qq.com")) {
-    throw new Error("Untrusted WeChat QR image host");
-  }
+  if (url.hostname !== "liteapp.weixin.qq.com" && !url.hostname.endsWith(".weixin.qq.com")) throw new Error("Untrusted WeChat QR image host");
   const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: "follow" });
   if (!response.ok) throw new Error("Unable to fetch WeChat QR image: HTTP " + response.status);
   const finalUrl = new URL(response.url);
-  if (finalUrl.hostname !== "liteapp.weixin.qq.com" && !finalUrl.hostname.endsWith(".weixin.qq.com")) {
-    throw new Error("WeChat QR image redirected to an untrusted host");
-  }
+  if (finalUrl.hostname !== "liteapp.weixin.qq.com" && !finalUrl.hostname.endsWith(".weixin.qq.com")) throw new Error("WeChat QR image redirected to an untrusted host");
   const contentType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
   if (!contentType.startsWith("image/")) throw new Error("WeChat QR endpoint did not return an image");
   const bytes = new Uint8Array(await response.arrayBuffer());
