@@ -21,7 +21,8 @@ import { IntentRouter } from "../intent/router.js";
 import { PluginRegistry } from "../plugins/registry.js";
 import { SkillLoader } from "../plugins/skill-loader.js";
 import { WorkflowEngine } from "../workflows/engine.js";
-import { WorkflowRegistry } from "../workflows/registry.js";
+import { workflowRegistry } from "../workflows/registry.js";
+import { ensureWorkflowDefinitions } from "./workflows.js";
 import { getMcpManager } from "./mcp.js";
 import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 import { createMemory } from "./memory.js";
@@ -30,12 +31,11 @@ import { loadMcpServerConfigs } from "../mcp/config.js";
 const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional(), modelId: z.string().min(2).max(64).optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
-const intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine(), workflowRegistry = new WorkflowRegistry();
+const intentRouter = new IntentRouter(), workflowEngine = new WorkflowEngine();
 const skillLoader = new SkillLoader(fileURLToPath(new URL("../../../../skills/", import.meta.url)));
-const workflowDirectory = fileURLToPath(new URL("../workflows/definitions/", import.meta.url));
 const profileRegistry = agentProfileRegistry;
-let workflowLoad: Promise<void> | undefined, runtimeConfigLoad: Promise<void> | undefined;
-async function ensureWorkflows() { workflowLoad ??= workflowRegistry.loadYamlDirectory(workflowDirectory); await workflowLoad; }
+let runtimeConfigLoad: Promise<void> | undefined;
+async function ensureWorkflows() { await ensureWorkflowDefinitions(); }
 async function ensureRuntimeConfig() {
  runtimeConfigLoad ??= Promise.all([profileRegistry.load(fileURLToPath(new URL("../../../../config/agents/profiles.yaml", import.meta.url))), serviceRegistry.load(fileURLToPath(new URL("../../../../config/context/services.yaml", import.meta.url))), mcpBindingRegistry.load(fileURLToPath(new URL("../../../../config/mcp/bindings.yaml", import.meta.url)))]).then(() => undefined);
  await runtimeConfigLoad;

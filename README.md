@@ -86,3 +86,8 @@ Open **服务注册** in the web console to create, edit, and delete service met
 8. 用意图识别页面的规则测试验证分类，再从对话中心验证实际 Agent 路由。
 
 生产安全边界不能只依赖 Prompt：生产 MCP 工具还必须通过 Skill grants、Agent capability ceiling、productionReadOnlyTools allowlist，并使用只读凭据。
+
+
+### Workflow 可视化管理
+
+控制台「Workflow 管理」支持查看、创建、编辑、复制和删除 Workflow；可通过表单维护触发意图、运行环境、输出格式以及 Plugin / Skill / Agent 节点，支持节点上下移动调整执行顺序。YAML 模式支持查看、编辑和服务端校验。Workflow 定义覆盖保存在 SQLite 的 `app_settings`（`workflow.overrides`），内置 YAML 定义继续作为初始模板；删除内置流程会记录 tombstone，避免重启后重新出现。保存后运行时共享 WorkflowRegistry，会在后续请求中使用更新后的定义。当前表单管理节点顺序和参数，不提供并行分支或条件分支画布；Workflow 也不会自行授予 capability，执行仍由 Skill grants、Agent capability ceiling 与 MCP 环境 allowlist 控制。
