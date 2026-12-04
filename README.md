@@ -69,3 +69,20 @@ Open **服务注册** in the web console to create, edit, and delete service met
 
 在「Agent 管理」中可选择系统默认模型或独立 OpenAI-compatible 模型。API Key 只填写服务端环境变量名，不填写密钥值。
 
+
+## 意图识别配置
+
+控制台「意图识别」页面维护分类规则。规则按页面顺序匹配；同一规则内的多个正则 patterns 是 AND 关系。规则保存到 SQLite 的 app_settings，重启后保留。规则 intent 必须与 Agent Profile 的 intents 完全一致才能路由到该 Agent。未匹配消息进入 general_chat。capabilities 是分类结果中的需求提示，不会直接授予工具权限。
+
+## 自定义 Agent 配置步骤
+
+1. 在 Skills 管理中导入 Skill 目录 ZIP；SKILL.md frontmatter 必须有 name、description，可用 capabilities 声明工具能力。
+2. 在「意图识别」新增规则，配置 intent 标识、正则表达式、能力提示并启用。
+3. 在「Agent 管理」新增 Profile，intents 填写规则中的同名 intent。
+4. Workflow ID 必须对应 apps/server/src/workflows/definitions/ 中已有的 YAML Workflow；管理页面不会自动创建 Workflow。
+5. 绑定 Skill IDs，并将 allowedCapabilities 限制为已绑定 Skill 实际声明能力的子集。
+6. 生产环境选择 read_only，设置 requiredContext（通常至少 traceId）、System Prompt、环境策略。
+7. 选择 model 或 codex 通道；独立模型只填写服务端 API Key 环境变量名，Codex 使用运行 Aether 的系统用户登录状态。
+8. 用意图识别页面的规则测试验证分类，再从对话中心验证实际 Agent 路由。
+
+生产安全边界不能只依赖 Prompt：生产 MCP 工具还必须通过 Skill grants、Agent capability ceiling、productionReadOnlyTools allowlist，并使用只读凭据。
