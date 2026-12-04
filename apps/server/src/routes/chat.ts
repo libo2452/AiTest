@@ -24,6 +24,8 @@ import { WorkflowRegistry } from "../workflows/registry.js";
 import { getMcpManager } from "./mcp.js";
 import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 import { createMemory } from "./memory.js";
+import { CodexCliAdapter } from "../agents/codex-adapter.js";
+import { loadMcpServerConfigs } from "../mcp/config.js";
 const schema = z.object({ message: z.string().trim().min(1).max(20000), agentId: z.string().default("assistant"), sessionId: z.string().optional() });
 const tools = new ToolRegistry(); tools.register(calculatorTool);
 const runtime = new AgentRuntime(new ConfigurableModelProvider(), tools);
@@ -64,7 +66,7 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  const grantedBySkills = [...new Set(profileSkills.flatMap(skill => skill.capabilities ?? []))];
  const capabilityCeiling = profile?.allowedCapabilities ?? [];
  const authorizedCapabilities = grantedBySkills.filter(capability => capabilityCeiling.includes(capability));
- input.onWorkflowEvent?.({ type: "agent.profile.loaded", profileId: profile?.id, skillIds: profile?.skillIds ?? [], authorizedCapabilities, capabilityCeiling });
+ input.onWorkflowEvent?.({ type: "agent.profile.loaded", profileId: profile?.id, skillIds: profile?.skillIds ?? [], authorizedCapabilities, capabilityCeiling, channel: profile?.channel?.type ?? "model" });
  const pluginRegistry = new PluginRegistry();
  const mcpManager = await getMcpManager();
  await mcpManager.connectEnabled();
@@ -75,6 +77,16 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
   onEvent: event => input.onWorkflowEvent?.(event),
   async agentExecutor(agentId, values) {
    const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
+   if (profile?.channel?.type === "codex") {
+    const configs = await loadMcpServerConfigs();
+    const codex = new CodexCliAdapter(skillLoader, configs, mcpManager);
+    const codexResult = await codex.execute({
+     prompt: [profile.systemPrompt, profile.environmentPolicy, workflowContext, "User task:\n" + input.message].filter(Boolean).join("\n\n"),
+     skills: profile.skillIds, authorizedCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
+     signal: input.signal, onDelta: input.onDelta
+    });
+    return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
+   }
    const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: profile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy].filter(Boolean).join("\n\n") };
    const selectedRuntime = profile?.model ? new AgentRuntime(new ConfigurableModelProvider(profile.model), tools) : runtime;
    return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);

@@ -1,5 +1,11 @@
-import{Hono}from"hono";import{fileURLToPath}from"node:url";import{SkillLoader}from"../plugins/skill-loader.js";import{loadMcpServerConfigs}from"../mcp/config.js";import{getMcpManager}from"./mcp.js";import{CodexCliAdapter}from"../agents/codex-adapter.js";
+import{Hono}from"hono";import{execFile}from"node:child_process";import{promisify}from"node:util";import{fileURLToPath}from"node:url";import{SkillLoader}from"../plugins/skill-loader.js";import{loadMcpServerConfigs}from"../mcp/config.js";import{getMcpManager}from"./mcp.js";import{CodexCliAdapter}from"../agents/codex-adapter.js";
+const execFileAsync=promisify(execFile),command=()=>process.env.CODEX_CLI_PATH??"codex";
 const skills=new SkillLoader(fileURLToPath(new URL("../../../../skills/",import.meta.url)));let adapterPromise:Promise<CodexCliAdapter>|undefined;
 async function getAdapter(){adapterPromise??=Promise.all([loadMcpServerConfigs(),getMcpManager()]).then(([configs,manager])=>new CodexCliAdapter(skills,configs,manager));return adapterPromise;}
 export const codexRoutes=new Hono();
+codexRoutes.get("/agents/codex/status",async c=>{
+ const [version,auth]=await Promise.allSettled([execFileAsync(command(),["--version"],{timeout:8000}),execFileAsync(command(),["login","status"],{timeout:8000})]);
+ const installed=version.status==="fulfilled",authenticated=auth.status==="fulfilled";
+ return c.json({installed,authenticated,version:installed?version.value.stdout.trim():"",authMessage:authenticated?auth.value.stdout.trim():"Codex CLI is not authenticated for the Aether server user",command:command()});
+});
 codexRoutes.post("/agents/codex/execute",async c=>{const body=await c.req.json().catch(()=>({})) as {prompt?:string;skills?:string[];environment?:string};if(typeof body.prompt!=="string"||!body.prompt.trim())return c.json({error:"prompt is required"},400);if(body.prompt.length>20000)return c.json({error:"prompt is too long"},400);const environment=body.environment==="production"||body.environment==="staging"||body.environment==="test"?body.environment:"unknown";if(environment==="production"&&(!Array.isArray(body.skills)||!body.skills.length))return c.json({error:"Production Codex execution requires explicit Skills"},400);try{const result=await(await getAdapter()).execute({prompt:body.prompt,skills:body.skills,environment:environment==="unknown"?undefined:environment,signal:c.req.raw.signal});return c.json({result});}catch(e){return c.json({error:e instanceof Error?e.message:"Codex execution failed"},502);}});
