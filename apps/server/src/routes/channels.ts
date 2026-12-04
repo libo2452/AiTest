@@ -28,7 +28,7 @@ channelRoutes.post("/channels/wechat-clawbot/login", async c => {
 channelRoutes.get("/channels/wechat-clawbot/login/:id/image", async c => {
   try {
     const image = await fetchWeChatQrImage(c.req.param("id"));
-    return c.body(image.bytes, 200, {
+    return c.body(Buffer.from(image.bytes), 200, {
       "Content-Type": image.contentType,
       "Cache-Control": "no-store, max-age=0",
       "X-Content-Type-Options": "nosniff",
