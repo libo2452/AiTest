@@ -22,8 +22,12 @@ channelRoutes.get("/channels/wechat-clawbot/status", c => {
   catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to read channel status" }, 500); }
 });
 channelRoutes.post("/channels/wechat-clawbot/login", async c => {
+  console.info("[WeChat ClawBot] login route requested");
   try { const login = await beginWeChatLogin(); return c.json({ ...login, qrImage: `/api/channels/wechat-clawbot/login/${login.loginId}/image` }, 201); }
-  catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to start WeChat login" }, 502); }
+  catch (error) {
+    console.error("[WeChat ClawBot] QR creation failed:", error);
+    return c.json({ error: error instanceof Error ? error.message : "Unable to start WeChat login" }, 502);
+  }
 });
 channelRoutes.get("/channels/wechat-clawbot/login/:id/image", async c => {
   try {
@@ -34,12 +38,16 @@ channelRoutes.get("/channels/wechat-clawbot/login/:id/image", async c => {
       "X-Content-Type-Options": "nosniff",
     });
   } catch (error) {
+    console.error("[WeChat ClawBot] QR image request failed:", error);
     return c.json({ error: error instanceof Error ? error.message : "Unable to load WeChat QR image" }, 502);
   }
 });
 channelRoutes.get("/channels/wechat-clawbot/login/:id", async c => {
   try { return c.json(await pollWeChatLogin(c.req.param("id"), c.req.query("verifyCode"))); }
-  catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to poll WeChat login" }, 502); }
+  catch (error) {
+    console.error("[WeChat ClawBot] QR status polling failed:", error);
+    return c.json({ error: error instanceof Error ? error.message : "Unable to poll WeChat login" }, 502);
+  }
 });
 channelRoutes.post("/channels/wechat-clawbot/disconnect", async c => {
   try { await disconnectWeChat(); return c.json({ ok: true, connected: false }); }

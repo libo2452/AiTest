@@ -11,6 +11,9 @@ type PendingLogin = { qrcode: string; image: string; baseUrl: string; status: st
 type WeixinItem = { type?: number; text_item?: { text?: string }; voice_item?: { text?: string } };
 type WeixinMessage = { message_id?: number; seq?: number; message_type?: number; message_state?: number; from_user_id?: string; context_token?: string; item_list?: WeixinItem[] };
 const pending = new Map<string, PendingLogin>();
+function channelLog(event: string, details: Record<string, unknown> = {}): void {
+  console.info("[WeChat ClawBot]", JSON.stringify({ event, at: new Date().toISOString(), ...details }));
+}
 let monitor: AbortController | undefined;
 let monitorTask: Promise<void> | undefined;
 
@@ -189,6 +192,7 @@ export function wechatStatus() {
   return { connected: Boolean(credentials), botId: credentials?.botId, userId: credentials?.userId, polling: Boolean(monitor && !monitor.signal.aborted) };
 }
 export async function beginWeChatLogin(): Promise<{ loginId: string; qrCode: string; qrImage: string }> {
+  channelLog("qr.create.start");
   const response = await fetch(API_BASE + "/ilink/bot/get_bot_qrcode?bot_type=3", {
     method: "POST", headers: {
       "Content-Type": "application/json", AuthorizationType: "ilink_bot_token",
@@ -196,29 +200,37 @@ export async function beginWeChatLogin(): Promise<{ loginId: string; qrCode: str
       "X-WECHAT-UIN": Buffer.from(String(randomInt(0, 0x100000000))).toString("base64"),
     }, body: JSON.stringify({ local_token_list: [] }), signal: AbortSignal.timeout(15000),
   });
+  channelLog("qr.create.response", { httpStatus: response.status, contentType: response.headers.get("content-type") });
   if (!response.ok) throw new Error("Unable to create WeChat QR code: HTTP " + response.status);
   const result = await response.json() as { qrcode?: string; qrcode_img_content?: string };
+  channelLog("qr.create.payload", { hasCode: Boolean(result.qrcode), hasImage: Boolean(result.qrcode_img_content), imageLength: result.qrcode_img_content?.length ?? 0, imageFormat: result.qrcode_img_content?.startsWith("data:image/") ? "data-url" : result.qrcode_img_content?.startsWith("https://") ? "https-url" : "base64-or-unknown" });
   if (!result.qrcode || !result.qrcode_img_content) throw new Error("WeChat did not return a QR code");
   const loginId = crypto.randomUUID();
   pending.set(loginId, { qrcode: result.qrcode, image: result.qrcode_img_content, baseUrl: API_BASE, status: "wait" });
+  channelLog("qr.create.success", { loginId });
   return { loginId, qrCode: result.qrcode, qrImage: result.qrcode_img_content };
 }
 export async function fetchWeChatQrImage(loginId: string): Promise<{ bytes: Uint8Array; contentType: string }> {
   const login = pending.get(loginId);
   if (!login) throw new Error("Login session expired; please generate a new QR code");
-  const source = login.image;
+  const source = login.image.trim();
+  channelLog("qr.image.read", { loginId, sourceFormat: source.startsWith("data:image/") ? "data-url" : source.startsWith("https://") ? "https-url" : "base64-or-unknown", sourceLength: source.length });
   if (source.startsWith("data:image/")) {
     const comma = source.indexOf(",");
     if (comma < 0) throw new Error("Invalid WeChat QR image data");
-    const contentType = source.slice(5, comma).split(";")[0] ?? "image/png";
+    const metadata = source.slice(5, comma);
+    if (!metadata.toLowerCase().includes(";base64")) throw new Error("WeChat QR data URL is not base64 encoded");
+    const contentType = metadata.split(";")[0] ?? "image/png";
     if (!contentType.startsWith("image/")) throw new Error("Invalid WeChat QR image data");
     const bytes = Buffer.from(source.slice(comma + 1), "base64");
     if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is empty or too large");
+    channelLog("qr.image.ready", { loginId, contentType, bytes: bytes.length });
     return { bytes, contentType };
   }
   if (!source.startsWith("https://")) {
     const bytes = Buffer.from(source, "base64");
     if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("Invalid WeChat QR image payload");
+    channelLog("qr.image.ready", { loginId, contentType: "image/png", bytes: bytes.length });
     return { bytes, contentType: "image/png" };
   }
   const url = new URL(source);
@@ -231,6 +243,7 @@ export async function fetchWeChatQrImage(loginId: string): Promise<{ bytes: Uint
   if (!contentType.startsWith("image/")) throw new Error("WeChat QR endpoint did not return an image");
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error("WeChat QR image is empty or too large");
+  channelLog("qr.image.ready", { loginId, contentType, bytes: bytes.length, httpStatus: response.status });
   return { bytes, contentType };
 }
 export async function pollWeChatLogin(loginId: string, verifyCode?: string): Promise<{ status: string; connected: boolean; redirectHost?: string }> {
@@ -244,12 +257,14 @@ export async function pollWeChatLogin(loginId: string, verifyCode?: string): Pro
   if (!response.ok) throw new Error("WeChat QR status HTTP " + response.status);
   const result = await response.json() as { status?: string; bot_token?: string; ilink_bot_id?: string; baseurl?: string; ilink_user_id?: string; redirect_host?: string };
   login.status = result.status ?? "wait";
+  channelLog("qr.login.status", { loginId, status: login.status });
   if (login.status === "scaned_but_redirect" && result.redirect_host) login.baseUrl = "https://" + result.redirect_host;
   if (login.status === "confirmed") {
     if (!result.bot_token || !result.ilink_bot_id || !result.ilink_user_id) throw new Error("WeChat login response is missing required credentials");
     saveCredentials({ botToken: result.bot_token, botId: result.ilink_bot_id, baseUrl: result.baseurl || login.baseUrl, userId: result.ilink_user_id });
     pending.delete(loginId);
     startWeChatMonitor();
+    channelLog("qr.login.confirmed", { loginId });
     return { status: "confirmed", connected: true };
   }
   if (login.status === "expired" || login.status === "verify_code_blocked") {

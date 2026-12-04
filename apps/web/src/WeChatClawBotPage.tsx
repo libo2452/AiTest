@@ -18,6 +18,8 @@ export default function WeChatClawBotPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const addDiagnostic = (message: string) => setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} ${message}`]);
   const refresh = async () => { const data = await request("/channels/wechat-clawbot/status"); setStatus(data); };
   useEffect(() => { void refresh().catch(e => setError(String(e))); }, []);
   useEffect(() => {
@@ -26,7 +28,9 @@ export default function WeChatClawBotPage() {
     let objectUrl = "";
     setQrLoading(true);
     setQrSrc("");
+    setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 开始请求二维码图片接口`]);
     void fetch(qrImage, { credentials: "same-origin", cache: "no-store" }).then(async response => {
+      setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 图片接口响应：HTTP ${response.status}，${response.headers.get("content-type") ?? "无 Content-Type"}`]);
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error ?? `二维码加载失败：HTTP ${response.status}`);
@@ -39,8 +43,11 @@ export default function WeChatClawBotPage() {
       const blob = await response.blob();
       if (!blob.size) throw new Error("二维码图片内容为空");
       objectUrl = URL.createObjectURL(blob);
-      if (!cancelled) setQrSrc(objectUrl);
-    }).catch(error => { if (!cancelled) setError(error instanceof Error ? error.message : String(error)); })
+      if (!cancelled) {
+        setQrSrc(objectUrl);
+        setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 图片读取成功：${blob.type || "未知类型"}，${blob.size} bytes`]);
+      }
+    }).catch(error => { if (!cancelled) { const message = error instanceof Error ? error.message : String(error); setError(message); setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 图片加载失败：${message}`]); } })
       .finally(() => { if (!cancelled) setQrLoading(false); });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [qrImage]);
@@ -55,6 +62,7 @@ export default function WeChatClawBotPage() {
         const data = await request("/channels/wechat-clawbot/login/" + loginId + (verifyCode ? "?verifyCode=" + encodeURIComponent(verifyCode) : ""), { signal: controller.signal });
         if (stopped) return;
         setLoginStatus(data.status);
+        setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 微信扫码状态：${data.status}${data.connected ? "（已连接）" : ""}`]);
         if (String(data.status).includes("need_verifycode")) { const pin = window.prompt("请输入微信手机上显示的验证码"); if (!pin) return; verifyCode = pin.trim(); } else if (data.status === "scaned") { verifyCode = ""; }
         if (data.connected) {
           setLoginId(""); setQrImage(""); setNotice("微信 ClawBot 已绑定，消息监听已启动。");
@@ -63,18 +71,19 @@ export default function WeChatClawBotPage() {
         if (data.status === "expired" || data.status === "verify_code_blocked" || data.status === "binded_redirect") return;
         window.setTimeout(poll, 1200);
       } catch (e) {
-        if (!stopped) { setError(e instanceof Error ? e.message : String(e)); window.setTimeout(poll, 3000); }
+        if (!stopped) { const message = e instanceof Error ? e.message : String(e); setError(message); setDiagnostics(previous => [...previous.slice(-29), `${new Date().toLocaleTimeString()} 状态轮询失败：${message}`]); window.setTimeout(poll, 3000); }
       }
     };
     void poll();
     return () => { stopped = true; controller.abort(); };
   }, [loginId]);
   const begin = async () => {
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); setError(""); setNotice(""); setDiagnostics([]); addDiagnostic("开始创建微信登录二维码");
     try {
       const data = await request("/channels/wechat-clawbot/login", { method: "POST" });
+      addDiagnostic(`二维码创建接口成功，loginId=${data.loginId}`);
       setLoginId(data.loginId); setQrImage(data.qrImage); setLoginStatus("wait");
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { const message = e instanceof Error ? e.message : String(e); setError(message); addDiagnostic(`二维码创建失败：${message}`); }
     finally { setBusy(false); }
   };
   const disconnect = async () => {
@@ -101,6 +110,10 @@ export default function WeChatClawBotPage() {
     </div>}
     {error && <div className="error-banner">{error}</div>}
     {notice && <div className="model-result success">{notice}</div>}
+    <div style={{ display: "grid", gap: 8, border: "1px solid var(--border)", borderRadius: 10, padding: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><strong>扫码诊断日志</strong><div style={{ display: "flex", gap: 8 }}><button className="secondary-button" onClick={() => { void navigator.clipboard?.writeText(diagnostics.join("\\n")); }}>复制日志</button><button className="secondary-button" onClick={() => setDiagnostics([])}>清空</button></div></div>
+      {diagnostics.length ? <pre style={{ margin: 0, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>{diagnostics.join("\\n")}</pre> : <span className="muted-text">尚无诊断记录。点击“扫码绑定微信”后，这里会显示二维码接口、图片加载和扫码轮询状态。</span>}
+    </div>
     <div style={{ display: "grid", gap: 8, padding: 14, background: "#0d1526", borderRadius: 9 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ShieldCheck size={16}/><strong>接入说明</strong></div>
       <p className="muted-text" style={{ margin: 0 }}>Aether 使用腾讯 openclaw-weixin 项目公开的 iLink 接口流程，凭据在服务端使用 AES-256-GCM 加密保存。当前版本接收文本与语音转写文本，并回复文本；图片、视频和文件的下载/多模态处理将在后续阶段补齐。</p>
