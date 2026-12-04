@@ -10,7 +10,7 @@ test("profile requirements force human confirmation when trace id is missing", (
   assert.match(decision.reason, /traceId/);
 });
 test("profile controls workflow and mode after required context is present", () => {
-  const decision = new IntentRouter().route({ ...base, context: { environment: "production", traceId: "abcdef0123456789" } }, { id: "production-incident", name: "Production", intents: ["prod_incident"], workflowId: "prod-flow", mode: "read_only", requiredContext: ["traceId"], skillIds: [], allowedCapabilities: [], systemPrompt: "", environmentPolicy: "" });
+  const decision = new IntentRouter().route({ ...base, context: { environment: "production", traceId: "abcdef0123456789" } }, { id: "production-incident", name: "Production", intents: ["prod_incident"], workflowId: "prod-flow", mode: "read_only", channel: { type: "model" }, requiredContext: ["traceId"], skillIds: [], allowedCapabilities: [], systemPrompt: "", environmentPolicy: "" });
   assert.equal(decision.workflowId, "prod-flow");
   assert.equal(decision.mode, "read_only");
 });
