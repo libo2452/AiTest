@@ -1,4 +1,4 @@
-import { mkdir,readdir,readFile,writeFile } from "node:fs/promises";
+import { mkdir,readdir,readFile,writeFile,rm } from "node:fs/promises";
 import { join,resolve,sep,dirname } from "node:path";
 import { parse } from "yaml";
 import { unzipSync } from "fflate";
@@ -33,7 +33,7 @@ export class SkillLoader{
   const walk=async(dir:string,prefix=""):Promise<void>=>{for(const entry of await readdir(dir,{withFileTypes:true})){if(entry.isDirectory())await walk(join(dir,entry.name),prefix?prefix+"/"+entry.name:entry.name);else if(entry.name==="SKILL.md"){const content=await readFile(join(dir,entry.name),"utf8");found.push({id:prefix,...parseMetadata(content)});}}};
   await walk(this.root);return found.sort((a,b)=>a.id.localeCompare(b.id));
  }
- async save(id:string,content:string):Promise<SkillDocument>{validateId(id);if(content.length>100_000)throw new Error("Skill content exceeds 100 KB");parseMetadata(content);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await mkdir(resolve(this.root,id),{recursive:true});await writeFile(path,content,"utf8");return this.load(id);}
+ async delete(id:string):Promise<void>{validateId(id);const path=resolve(this.root,id);if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await rm(path,{recursive:true,force:false});}\n async save(id:string,content:string):Promise<SkillDocument>{validateId(id);if(content.length>100_000)throw new Error("Skill content exceeds 100 KB");parseMetadata(content);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await mkdir(resolve(this.root,id),{recursive:true});await writeFile(path,content,"utf8");return this.load(id);}
  async importZip(data:Uint8Array,conflict:"skip"|"overwrite"="skip"):Promise<SkillImportResult>{
   if(data.byteLength===0||data.byteLength>5*1024*1024)throw new Error("ZIP must be between 1 byte and 5 MB");
   validateZipDirectory(data);const archive=unzipSync(data);const names=Object.keys(archive);if(names.length>500)throw new Error("ZIP contains more than 500 entries");
