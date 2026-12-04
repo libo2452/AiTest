@@ -57,7 +57,8 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
   if (intent.missingFields.length) retrieval += "\n\nRequired information is missing. Ask the user for: " + intent.missingFields.join(", ") + ". Do not invent it.";
-  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId), tools);\n  const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, input.message, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, input.message, input.history, retrieval, input.onRuntimeEvent);
+  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId), tools);
+  const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, input.message, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, input.message, input.history, retrieval, input.onRuntimeEvent);
   return { result, intent };
  }
  await ensureWorkflows();

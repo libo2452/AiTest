@@ -65,9 +65,9 @@ The Context Builder adds the selected profile, incident source/environment, trac
 
 Open **服务注册** in the web console to create, edit, and delete service metadata. The API is available under `/api/services`. Service definitions are persisted in SQLite; `config/context/services.yaml` remains the seed source.
 
-### Agent 独立模型配置
+### 模型管理
 
-在「Agent 管理」中可选择系统默认模型或独立 OpenAI-compatible 模型。API Key 只填写服务端环境变量名，不填写密钥值。
+模型服务通过控制台「模型管理」页面维护，模型定义与密钥不再放在配置文件中。可配置多个 OpenAI-compatible 服务商模型，设置默认模型并执行连通性测试。Agent Profile 只保存 modelId 引用；对话可在输入框旁选择本次使用的模型。API Key 使用 SESSION_SECRET 派生密钥通过 AES-256-GCM 加密后保存在 SQLite，生产环境必须妥善备份 SESSION_SECRET。
 
 
 ## 意图识别配置
