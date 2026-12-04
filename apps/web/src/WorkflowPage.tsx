@@ -3,7 +3,8 @@ type Step={id:string;type:"plugin"|"skill"|"agent";capability?:string;skill?:str
 type Workflow={id:string;name:string;trigger:{intents:string[]};context?:{environment?:string};steps:Step[];output?:{format?:string}};
 type Preview={workflowId:string;environment:string;mode:string;steps:Array<{ordinal:number;id:string;type:string;capability?:string|null;skill?:string|null;agent?:string|null;onError:string;sideEffectRisk:string}>;safetyNotes:string[];executed:boolean};
 type History={run_id:string;session_id:string;started_at:string;updated_at:string;event_count:number;workflow_id:string|null;workflow_status:string|null};
-type SkillOption={id:string;name:string;description:string;capabilities?:string[]};\ntype PluginOption={capability:string;pluginId:string;pluginName:string;serverName:string;toolName:string;description:string;inputSchema:Record<string,unknown>;status:string};
+type SkillOption={id:string;name:string;description:string;capabilities?:string[]};
+type PluginOption={capability:string;pluginId:string;pluginName:string;serverName:string;toolName:string;description:string;inputSchema:Record<string,unknown>;status:string};
 const blank:Workflow={id:"new-workflow",name:"新建 Workflow",trigger:{intents:["new_intent"]},context:{environment:"test"},steps:[{id:"summarize",type:"agent",agent:"assistant"}],output:{format:"text"}};
 async function api(path:string,init?:RequestInit){const r=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error??String(r.status));return d;}
 const copy=(w:Workflow):Workflow=>JSON.parse(JSON.stringify(w));

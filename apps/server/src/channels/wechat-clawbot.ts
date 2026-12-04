@@ -177,6 +177,13 @@ export async function stopWeChatMonitor(): Promise<void> {
   await monitorTask?.catch(() => undefined);
   monitor = undefined; monitorTask = undefined;
 }
+export async function sendWeChatNotificationForUser(userId: string, text: string): Promise<void> {
+  const credentials = loadCredentials();
+  if (!credentials) throw new Error("WeChat ClawBot is not connected");
+  const row = db.prepare("SELECT cc.external_user_id,cc.context_token FROM channel_conversations cc JOIN sessions s ON s.id=cc.session_id WHERE cc.channel='wechat-clawbot' AND s.user_id=? ORDER BY cc.updated_at DESC LIMIT 1").get(userId) as { external_user_id: string; context_token?: string } | undefined;
+  if (!row) throw new Error("No WeChat conversation is linked to this Aether user");
+  await sendText(credentials, row.external_user_id, text, row.context_token);
+}
 export function wechatStatus() {
   const credentials = loadCredentials();
   return { connected: Boolean(credentials), botId: credentials?.botId, userId: credentials?.userId, polling: Boolean(monitor && !monitor.signal.aborted) };

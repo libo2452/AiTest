@@ -41,7 +41,7 @@ async function ensureRuntimeConfig() {
  await runtimeConfigLoad;
 }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
-async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
+export async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
  let retrieval = "";
  const explicitMemory = input.message.match(/^(?:请)?(?:帮我)?记住[：:，,\s]*(.+)$/s);
  if (explicitMemory?.[1]?.trim()) {
@@ -52,8 +52,9 @@ async function executeRoutedMessage(input: { userId: string; message: string; hi
  intentRuleStore.load(); intentRuleStore.apply();
  const intent = classifier.classify(normalizeMessage({ text: input.message, channel: "web", sourceType: "chat" }));
  await ensureRuntimeConfig();
- const profile = profileRegistry.findByIntent(intent.intent);
- const decision = intentRouter.route(intent, profile);
+ const profile = input.workflowId ? profileRegistry.list().find(item => item.workflowId === input.workflowId) ?? profileRegistry.findByIntent(intent.intent) : profileRegistry.findByIntent(intent.intent);
+ const routed = intentRouter.route(intent, profile);
+ const decision = input.workflowId ? { ...routed, workflowId: input.workflowId, mode: input.environment === "production" ? "read_only" as const : routed.mode } : routed;
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
   if (intent.missingFields.length) retrieval += "\n\nRequired information is missing. Ask the user for: " + intent.missingFields.join(", ") + ". Do not invent it.";
