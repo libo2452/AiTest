@@ -2,14 +2,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db, id, now } from "../storage/database.js";
 import { currentUserId } from "../middleware/auth.js";
-import { OpenAIEmbeddingProvider } from "../providers/embeddings.js";
+import { embedTexts } from "../providers/embeddings.js";
 import { ChromaVectorStore } from "../vector/chroma-store.js";
 
-const embed = new OpenAIEmbeddingProvider(
-  process.env.EMBEDDING_BASE_URL ?? "",
-  process.env.EMBEDDING_API_KEY ?? "",
-  process.env.EMBEDDING_MODEL ?? "",
-);
 const vector = new ChromaVectorStore(
   process.env.CHROMA_URL ?? "http://localhost:8000",
   process.env.CHROMA_COLLECTION ?? "aether",
@@ -22,7 +17,7 @@ const inputSchema = z.object({
 });
 
 async function indexMemory(memory: { id: string; userId: string; content: string; category: string }) {
-  const [embedding] = await embed.embed([memory.content]);
+  const [embedding] = await embedTexts([memory.content]);
   await vector.upsert("memory", [{
     id: memory.id,
     vector: embedding,
@@ -107,7 +102,7 @@ memoryRoutes.post("/memories/search", async c => {
   if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
   const uid = currentUserId(c);
   try {
-    const [embedding] = await embed.embed([parsed.data.query]);
+    const [embedding] = await embedTexts([parsed.data.query]);
     const matches = await vector.query("memory", embedding, parsed.data.limit, { userId: uid });
     return c.json({ matches, mode: "semantic" });
   } catch (error) {
