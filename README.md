@@ -38,16 +38,25 @@ POST `/api/agents/codex/execute` runs a read-only Codex CLI task, stages selecte
 ## Local development
 Node.js 24+, pnpm 10+, Docker for ChromaDB.
 
-ChromaDB uses **local persistent-file mode**: the Chroma service runs on the same machine and writes its database files to `./data/chroma` (configurable with `CHROMA_DATA_PATH`). The server container reaches it over the private Compose network; local development tools can reach it at `http://localhost:8000`. The port is bound to loopback only and is not exposed to the LAN. No Chroma Cloud account or remote vector database is required. Back up `data/chroma/` together with `data/aether.db`; do not commit either directory.
+ChromaDB supports two modes, switched by `CHROMA_IS_PERSISTENT` in the root `.env`:
+
+- **Persistent mode (default):** `CHROMA_IS_PERSISTENT=TRUE`. Chroma writes its database under `CHROMA_DATA_PATH` (default `./data/chroma`), so vectors survive restarts and container replacement.
+- **Memory mode:** `CHROMA_IS_PERSISTENT=FALSE`. Chroma keeps vectors in process memory only; all vector data is cleared when the Chroma process/container restarts. The data directory mount remains harmlessly available but is not used for persistence.
+
+The Chroma service runs on the same machine. The server container reaches it over the private Compose network; local development tools can reach it at `http://localhost:8000`. The port is bound to loopback only and is not exposed to the LAN. No Chroma Cloud account or remote vector database is required. In persistent mode, back up `data/chroma/` together with `data/aether.db`; do not commit either directory.
 
 ```bash
 cp .env.example .env
 pnpm install
 mkdir -p data/chroma
+# Choose TRUE (persistent) or FALSE (memory) in .env:
+# CHROMA_IS_PERSISTENT=TRUE
 docker compose up -d chroma
 pnpm dev
 ```
-For a full container deployment use `docker compose up -d --build`; the same host directory is mounted into Chroma so its data survives container replacement.
+To switch modes, change `CHROMA_IS_PERSISTENT` in `.env` and recreate Chroma with `docker compose up -d --force-recreate chroma`. Switching to memory mode does not delete the files already on disk; switching back to persistent mode makes the prior persistent index available again.
+
+For a full container deployment use `docker compose up -d --build`; the same host directory is mounted into Chroma so persistent-mode data survives container replacement.
 
 If you previously used the named Docker volume `chroma_data`, back it up or copy its contents into `./data/chroma` before switching to this bind-mounted directory, otherwise the old vector index will not appear in the new location.
 
