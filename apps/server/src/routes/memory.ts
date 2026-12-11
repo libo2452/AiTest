@@ -4,7 +4,7 @@ import { db, id, now } from "../storage/database.js";
 import { currentUserId } from "../middleware/auth.js";
 import { embedTexts } from "../providers/embeddings.js";
 import { getVectorStore, withVectorWrite } from "../vector/vector-index.js";
-import { remember, update, forget, recall, getWorkingMemory, summarize, listMemorySuggestions, approveMemorySuggestion, rejectMemorySuggestion } from "../memory/engine.js";
+import { remember, update, forget, recall, getWorkingMemory, summarize, listMemorySuggestions, approveMemorySuggestion, rejectMemorySuggestion, listMemoryVersions, archiveMemory, restoreMemory, expireMemories } from "../memory/engine.js";
 export const memoryRoutes = new Hono();
 const inputSchema = z.object({ content: z.string().trim().min(1).max(8000), category: z.string().trim().min(1).max(64).default("general") });
 async function indexMemory(memory: { id: string; userId: string; content: string; category: string }) {
@@ -23,3 +23,8 @@ memoryRoutes.post("/memory/suggestions/:id/reject",c=>{const ok=rejectMemorySugg
 memoryRoutes.get("/memory/episodes",c=>{const uid=currentUserId(c),limit=Math.min(200,Math.max(1,Number(c.req.query("limit")??100)||100));return c.json({episodes:db.prepare("SELECT e.*,s.title AS source_session_title FROM session_memories e LEFT JOIN sessions s ON s.id=e.session_id WHERE e.user_id=? ORDER BY e.updated_at DESC LIMIT ?").all(uid,limit)});});
 memoryRoutes.get("/memory/working/:sessionId",c=>{const value=getWorkingMemory(currentUserId(c),c.req.param("sessionId"));return value?c.json({workingMemory:value}):c.json({error:"Session not found"},404);});
 memoryRoutes.post("/memory/summarize/:sessionId",async c=>{try{return c.json({summary:await summarize(currentUserId(c),c.req.param("sessionId"))});}catch(error){return c.json({error:error instanceof Error?error.message:"Summary failed"},404);}});
+
+memoryRoutes.get("/memories/:id/versions",c=>{const versions=listMemoryVersions(c.req.param("id"),currentUserId(c));return versions?c.json({versions}):c.json({error:"Memory not found"},404);});
+memoryRoutes.post("/memories/:id/archive",async c=>{const ok=await archiveMemory(c.req.param("id"),currentUserId(c));return ok?c.json({ok:true}):c.json({error:"Memory not found"},404);});
+memoryRoutes.post("/memories/:id/restore",async c=>{const ok=await restoreMemory(c.req.param("id"),currentUserId(c));return ok?c.json({ok:true}):c.json({error:"Archived memory not found"},404);});
+memoryRoutes.post("/memory/expire",c=>c.json({archived:expireMemories(currentUserId(c))}));
