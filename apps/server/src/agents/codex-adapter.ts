@@ -4,11 +4,17 @@ export interface CodexExecutionResult{content:string;exitCode:number;events:numb
 const quote=(value:string)=>JSON.stringify(value);
 export function buildCodexToml(configs:McpServerConfig[],manager:McpConnectionManager,authorizedCapabilities:string[]=[],environment:"test"|"staging"|"production"|"unknown"="unknown",mcpRouting?:McpRouteHint[]):string{
  const sections:string[]=[];
- for(const config of configs.filter(item=>item.enabled)){
+ const candidates=configs.filter(item=>item.enabled);
+ const routeServers=new Map<string,Set<string>>();
+ for(const route of mcpRouting??[]){const set=routeServers.get(route.capability)??new Set<string>();set.add(route.server);routeServers.set(route.capability,set);}
+ const capabilityOwners=new Map<string,Set<string>>();
+ for(const config of candidates){try{for(const tool of manager.listTools(config.id)){const owners=capabilityOwners.get(tool.capability)??new Set<string>();owners.add(config.id);capabilityOwners.set(tool.capability,owners);}}catch{}}
+ for(const config of candidates){
   let discovered:Array<{name:string;capability:string}>=[];
   try{discovered=manager.listTools(config.id).map(tool=>({name:tool.name,capability:tool.capability}));}catch{continue;}
   const allowed=discovered.filter(tool=>authorizedCapabilities.includes(tool.capability)&&
-   (environment!=="production"||(config.productionReadOnlyTools??[]).includes(tool.name))).map(tool=>tool.name);
+   (environment!=="production"||(config.productionReadOnlyTools??[]).includes(tool.name))&&
+   (mcpRouting ? (routeServers.get(tool.capability)?.has(config.id)??false) : (capabilityOwners.get(tool.capability)?.size??0)<=1)).map(tool=>tool.name);
   if(!allowed.length)continue;
   sections.push("[mcp_servers."+quote(config.id)+"]");
   if(config.transport==="streamable-http"&&config.url){sections.push("url = "+quote(config.url));if(config.auth?.bearerTokenEnvVar)sections.push("bearer_token_env_var = "+quote(config.auth.bearerTokenEnvVar));}
@@ -24,7 +30,7 @@ export class CodexCliAdapter{
   if(input.environment==="production"&&!input.skills?.length)throw new Error("Production Codex execution requires explicit Skills");
   const root=await mkdtemp(join(tmpdir(),"aether-codex-"));
   try{
-   const ids=input.skills?.length?input.skills:await this.skills.list();
+   const ids=input.skills??[];
    for(const id of ids){const skill=await this.skills.load(id);const dir=join(root,".agents","skills",id);await mkdir(dir,{recursive:true});await writeFile(join(dir,"SKILL.md"),skill.content,{mode:0o600});}
    const codexDir=join(root,".codex");await mkdir(codexDir,{recursive:true});
    const toml=buildCodexToml(this.configs,this.mcp,input.authorizedCapabilities??[],input.environment??"unknown",input.mcpRouting);
