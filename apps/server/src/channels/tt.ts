@@ -1,4 +1,6 @@
 import { createHash, randomInt, randomUUID, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { db, now } from "../storage/database.js";
 import { sessions } from "../storage/repositories.js";
 import { chatRoutes } from "../routes/chat.js";
@@ -49,6 +51,59 @@ function request(data:any,messageId?:string):Promise<any>{
  const requestId=randomUUID();
  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Error("TT send request timed out; delivery is uncertain"));},15000);pending.set(requestId,{resolve,reject,timer});socket!.send(JSON.stringify({type:"sendMessage",requestId,data,...(messageId?{messageId}:{})}));});
 }
+
+function controlRequest(type:"getUploadToken"|"getDownloadToken"):Promise<any>{
+ if(!socket||socket.readyState!==WebSocket.OPEN||!confirmed)return Promise.reject(Object.assign(Error("TT 尚未连接"),{delivery:"not_sent"}));
+ const requestId=randomUUID();
+ return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Object.assign(Error(type+" timed out"),{delivery:"not_sent"}));},15000);pending.set(requestId,{resolve,reject,timer});try{socket!.send(JSON.stringify({type,requestId}));}catch(error){clearTimeout(timer);pending.delete(requestId);reject(Object.assign(error instanceof Error?error:Error(String(error)),{delivery:"not_sent"}));}});
+}
+function extractToken(response:any):string{const value=response?.data?.token??response?.token??(typeof response?.data==="string"?response.data:undefined);if(typeof value!=="string"||!value)throw Object.assign(Error("TT token response did not contain a token"),{delivery:"not_sent"});return value;}
+const IMAGE_LIMIT=20*1024*1024,FILE_LIMIT=50*1024*1024;
+function imageMime(buffer:Buffer):string|undefined{
+ if(buffer.length>=8&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return "image/png";
+ if(buffer.length>=3&&buffer[0]===255&&buffer[1]===216&&buffer[2]===255)return "image/jpeg";
+ if(buffer.length>=6&&["GIF87a","GIF89a"].includes(buffer.subarray(0,6).toString("ascii")))return "image/gif";
+ if(buffer.length>=12&&buffer.toString("ascii",0,4)==="RIFF"&&buffer.toString("ascii",8,12)==="WEBP")return "image/webp";
+ if(buffer.length>=2&&buffer[0]===0x42&&buffer[1]===0x4d)return "image/bmp";
+ return undefined;
+}
+async function boundedBody(response:Response,limit:number):Promise<Buffer>{
+ const declared=Number(response.headers.get("content-length")??0);if(declared>limit)throw Object.assign(Error("TT attachment exceeds size limit"),{delivery:"not_sent"});
+ if(!response.body)throw Object.assign(Error("TT attachment response has no body"),{delivery:"not_sent"});
+ const reader=response.body.getReader(),chunks:Buffer[]=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw Object.assign(Error("TT attachment exceeds size limit"),{delivery:"not_sent"});}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
+ return Buffer.concat(chunks,total);
+}
+async function downloadAttachment(c:TTConfig,media:MediaRef,isImage:boolean):Promise<{buffer:Buffer;mime?:string}>{
+ const token=extractToken(await controlRequest("getDownloadToken"));
+ const form=new FormData();form.set("token",token);
+ let response:Response;try{response=await fetch("https://"+c.mtpHost+"/docrest/open/downloadfile?fileId="+encodeURIComponent(media.fileId),{method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(30000)});}catch(error){throw Object.assign(Error("TT attachment download failed: "+String(error)),{delivery:"not_sent"});}
+ if(!response.ok)throw Object.assign(Error("TT attachment download failed ("+response.status+")"),{delivery:"not_sent"});
+ const buffer=await boundedBody(response,isImage?IMAGE_LIMIT:FILE_LIMIT);
+ if(isImage){const mime=imageMime(buffer);if(!mime)throw Object.assign(Error("TT image magic-byte validation failed"),{delivery:"not_sent"});return {buffer,mime};}
+ const ext=media.name.split(".").pop()?.toLowerCase()??"";
+ const allowed=new Set(["pdf","doc","docx","xls","xlsx","ppt","pptx","txt","csv","md","json","log"]);
+ if(!allowed.has(ext))throw Object.assign(Error("Unsupported TT attachment extension: "+ext),{delivery:"not_sent"});
+ if(ext==="pdf"&&buffer.subarray(0,5).toString("ascii")!=="%PDF-")throw Object.assign(Error("Invalid PDF attachment signature"),{delivery:"not_sent"});
+ if(["docx","xlsx","pptx"].includes(ext)&&!(buffer[0]===0x50&&buffer[1]===0x4b))throw Object.assign(Error("Invalid Office attachment signature"),{delivery:"not_sent"});
+ if(["txt","csv","md","json","log"].includes(ext)){try{new TextDecoder("utf-8",{fatal:true}).decode(buffer);}catch{throw Object.assign(Error("Text attachment is not valid UTF-8"),{delivery:"not_sent"});}}
+ const dir=resolve(process.env.TT_ATTACHMENT_DIR??"data/tt-attachments");await mkdir(dir,{recursive:true});await writeFile(resolve(dir,createHash("sha256").update(media.fileId).digest("hex")+"."+ext),buffer,{mode:0o600});
+ return {buffer};
+}
+export async function sendTTFile(input:{userId:string;group?:boolean;fileName:string;buffer:Buffer;mimeType?:string}){
+ const c=loadConfig();if(!c)throw Object.assign(Error("TT is not configured"),{delivery:"not_sent"});
+ if(input.buffer.length>FILE_LIMIT)throw Object.assign(Error("TT outgoing attachment exceeds 50 MiB"),{delivery:"not_sent"});
+ const token=extractToken(await controlRequest("getUploadToken"));
+ const form=new FormData();form.set("token",token);form.set("file",new Blob([input.buffer],{type:input.mimeType??"application/octet-stream"}),input.fileName);
+ let response:Response;try{response=await fetch("https://"+c.mtpHost+"/docrest/open/file/uploadfile",{method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(30000)});}catch(error){throw Object.assign(Error("TT attachment upload failed: "+String(error)),{delivery:"not_sent"});}
+ if(!response.ok)throw Object.assign(Error("TT attachment upload failed ("+response.status+")"),{delivery:"not_sent"});
+ const uploaded=await response.json() as any;const fileId=uploaded?.data?.[0]?.fileId;if(uploaded?.success!==true||typeof fileId!=="string"||!fileId)throw Object.assign(Error("TT upload response did not contain data[0].fileId"),{delivery:"not_sent"});
+ const ext=input.fileName.split(".").pop()?.toLowerCase()??"bin";const media={imageId:fileId,name:input.fileName,size:input.buffer.length,imageType:ext,ftype:0,picWidth:0,picHeight:0};
+ const ack=await request({type:8,msg:media,from:authFields(c),to:{receiveId:input.userId,receiveType:input.group?2:1}});
+ if(ack?.success!==true)throw Object.assign(Error(ack?.error??ack?.message??"TT rejected attachment"),{delivery:"rejected"});
+ return {fileId,delivery:"delivered"};
+}
+
 async function replyPart(c:TTConfig,msg:TTInbound,text:string){const from=authFields(c);const quote=msg.isGroup||c.replyMode==="quote";const data=quote?{type:2,msg:{text},from,groupId:msg.isGroup?msg.group:undefined,messageId:msg.messageId}:{type:2,msg:{text},from,to:{receiveId:msg.isGroup?msg.group:msg.user,receiveType:msg.isGroup?2:1}};const ack=await request(data,quote?msg.messageId:undefined);if(ack?.success!==true)throw Object.assign(Error(ack?.error??ack?.message??"TT rejected message"),{delivery:"rejected"});}
 async function reply(c:TTConfig,msg:TTInbound,text:string){const clean=text.replace(/<codex-file-citation[^>]*>(.*?)<\/codex-file-citation>/g,"（来源：$1）");const parts=clean.match(/[\s\S]{1,3500}/g)??[""];for(const part of parts)await replyPart(c,msg,part);}
 async function handleMessage(msg:TTInbound){const c=loadConfig();if(!c||!c.allowedUsers.includes(msg.user))return;const dedupe=`${c.robotId}:${msg.messageId}`;const seenKey="tt_seen";const raw=(db.prepare("SELECT value FROM app_settings WHERE key=?").get(seenKey) as {value:string}|undefined)?.value??"[]";let seen:string[]=[];try{seen=JSON.parse(raw);}catch{}if(seen.includes(dedupe))return;
@@ -56,13 +111,16 @@ async function handleMessage(msg:TTInbound){const c=loadConfig();if(!c||!c.allow
  try{const conversationKey=JSON.stringify([c.robotId,msg.isGroup?msg.group:"dm",msg.user]);const messageText=msg.unsupportedMedia?msg.text+"\\n[暂不支持处理视频/语音附件]":msg.text;if(!messageText.trim()){db.prepare("UPDATE channel_inbox SET status='processed',processed_at=? WHERE channel='tt' AND message_id=?").run(now(),inboxId);return;}
  let conv=db.prepare("SELECT session_id FROM channel_conversations WHERE channel='tt' AND external_user_id=?").get(conversationKey) as {session_id:string}|undefined;let session=conv?sessions.get(conv.session_id):undefined;
  if(!session){session=sessions.create({userId:"local",channel:"tt",title:(msg.isGroup?"TT群聊":"TT私聊")+" · "+msg.user});db.prepare("INSERT INTO channel_conversations(channel,external_user_id,session_id,context_token,updated_at) VALUES('tt',?,?,NULL,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET session_id=excluded.session_id,updated_at=excluded.updated_at").run(conversationKey,String(session.id),now());}
- const response=await chatRoutes.request("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:messageText,sessionId:session.id})});const result=await response.json() as {content?:string;error?:string};if(!response.ok)throw Error(result.error??"Aether chat failed");if(result.content)await reply(c,msg,result.content);
+ const imageDataUrls:string[]=[];const attachmentNotes:string[]=[];
+ for(const media of msg.images){const downloaded=await downloadAttachment(c,media,true);imageDataUrls.push("data:"+downloaded.mime+";base64,"+downloaded.buffer.toString("base64"));}
+ for(const media of msg.files){const downloaded=await downloadAttachment(c,media,false);attachmentNotes.push("已安全下载附件："+media.name+"（"+downloaded.buffer.length+" bytes，保存在服务器 TT 附件目录；当前模型输入暂不解析该文件格式）");}
+ const response=await chatRoutes.request("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:messageText+(attachmentNotes.length?"\\n"+attachmentNotes.join("\\n"):""),imageDataUrls,sessionId:session.id})});const result=await response.json() as {content?:string;error?:string};if(!response.ok)throw Error(result.error??"Aether chat failed");if(result.content)await reply(c,msg,result.content);
  db.prepare("UPDATE channel_inbox SET status='processed',processed_at=?,last_error=NULL WHERE channel='tt' AND message_id=?").run(now(),inboxId);seen.push(dedupe);seen=seen.slice(-5000);db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(seenKey,JSON.stringify(seen),now());
  }catch(error){const reason=error instanceof Error?error.message:String(error);db.prepare("UPDATE channel_inbox SET status=CASE WHEN attempts>=5 THEN 'dead' ELSE 'failed' END,last_error=? WHERE channel='tt' AND message_id=?").run(reason.slice(0,2000),inboxId);throw error;}
 }
 async function retryTTInbox(){const rows=db.prepare("SELECT message_id,payload FROM channel_inbox WHERE channel='tt' AND status IN ('pending','failed','processing') AND attempts<5 ORDER BY received_at LIMIT 20").all() as {message_id:string;payload:string}[];for(const row of rows){try{await handleMessage(JSON.parse(row.payload) as TTInbound);}catch(error){log("inbox.retry.failed",{messageId:row.message_id,error:String(error)});}}}
 
-function onPacket(raw:string){lastPacketAt=Date.now();let packet:any;try{packet=JSON.parse(raw);}catch{return;}if(packet?.type==="connected"){confirmed=true;attempts=0;log("confirmed",{message:"TT 服务端已确认连接"});void retryTTInbox();return;}if(packet?.type==="sendMessageResult"){const item=pending.get(String(packet.requestId));if(item){clearTimeout(item.timer);pending.delete(String(packet.requestId));packet.success===true?item.resolve(packet):item.reject(Object.assign(Error(packet.error??packet.message??"TT message rejected"),{delivery:"rejected"}));}return;}if(packet?.type==="event"){const msg=parseInbound(packet);if(msg)void handleMessage(msg).catch(e=>log("message.error",{error:String(e)}));}}
+function onPacket(raw:string){lastPacketAt=Date.now();let packet:any;try{packet=JSON.parse(raw);}catch{return;}if(packet?.type==="connected"){confirmed=true;attempts=0;log("confirmed",{message:"TT 服务端已确认连接"});void retryTTInbox();return;}if(packet?.requestId&&pending.has(String(packet.requestId))){const item=pending.get(String(packet.requestId))!;clearTimeout(item.timer);pending.delete(String(packet.requestId));packet.success===false?item.reject(Object.assign(Error(packet.error??packet.message??"TT request rejected"),{delivery:packet.type==="sendMessageResult"?"rejected":"not_sent"})):item.resolve(packet);return;}if(packet?.type==="event"){const msg=parseInbound(packet);if(msg)void handleMessage(msg).catch(e=>log("message.error",{error:String(e)}));}}
 function scheduleReconnect(){if(!running||reconnectTimer)return;const delay=Math.min(60000,Math.round(5000*Math.pow(1.5,attempts++)));log("reconnect.scheduled",{delay});reconnectTimer=setTimeout(()=>{reconnectTimer=undefined;connect();},delay);}
 function connect(){const c=loadConfig();if(!running||!c)return;confirmed=false;lastPacketAt=Date.now();let ws:WebSocket;try{ws=new WebSocket(wsUrl(c));}catch(e){log("connect.error",{error:String(e)});scheduleReconnect();return;}socket=ws;const handshake=setTimeout(()=>{if(!confirmed){log("handshake.timeout");try{ws.close();}catch{}}},15000);
  ws.addEventListener("open",()=>log("socket.open"));
