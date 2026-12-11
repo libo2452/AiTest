@@ -36,7 +36,7 @@ export class AgentRuntime {
       if (!message) throw new Error("Model returned an empty response");
       messages.push(message);
       const calls = message.tool_calls ?? [];
-      if (!calls.length) return { content: content || message.content || "", steps: step, toolCalls };
+      if (!calls.length) return { content: content || (typeof message.content === "string" ? message.content : ""), steps: step, toolCalls };
       for (const call of calls) {
         if (signal?.aborted) throw new DOMException("Generation stopped", "AbortError");
         let args: unknown;
