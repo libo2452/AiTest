@@ -27,6 +27,7 @@ CREATE INDEX IF NOT EXISTS idx_trigger_runs_trigger ON trigger_runs(trigger_id,c
 CREATE TABLE IF NOT EXISTS memory_suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,session_id TEXT,content TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'general',status TEXT NOT NULL DEFAULT 'pending',duplicate_memory_id TEXT,created_at TEXT NOT NULL,reviewed_at TEXT); 
 CREATE INDEX IF NOT EXISTS idx_memory_suggestions_user_status ON memory_suggestions(user_id,status,created_at DESC);`);
 const ensureColumn=(table:string,column:string,definition:string)=>{const columns=db.prepare("PRAGMA table_info("+table+")").all() as {name:string}[];if(!columns.some(x=>x.name===column))db.exec("ALTER TABLE "+table+" ADD COLUMN "+column+" "+definition);};
+ensureColumn("documents","source_format","TEXT");ensureColumn("documents","file_size","INTEGER NOT NULL DEFAULT 0");ensureColumn("documents","parse_warnings","TEXT NOT NULL DEFAULT '[]'");
 ensureColumn("memories","importance","INTEGER NOT NULL DEFAULT 3");
 ensureColumn("memories","expires_at","TEXT");
 ensureColumn("memories","archived_at","TEXT");
