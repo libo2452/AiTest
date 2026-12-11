@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Brain, Plus, Search, Pencil, Trash2, X, Save, RefreshCw } from "lucide-react";
-type Memory = { id:string; content:string; category:string; source_session_id?:string|null; source_session_title?:string|null; created_at:string; updated_at:string };
+type Memory = { id:string; content:string; category:string; source_session_id?:string|null; source_session_title?:string|null; created_at:string; updated_at:string };\ntype Episode = { id:string; session_id:string; summary:string; source_session_title?:string|null; created_at:string; updated_at:string };
 async function request(path:string, init?:RequestInit) {
   const response=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});
   const data=await response.json().catch(()=>({}));
@@ -9,7 +9,7 @@ async function request(path:string, init?:RequestInit) {
 }
 const categories=["general","preference","profile","project","work","technical"];
 export default function MemoryPage() {
-  const [memories,setMemories]=useState<Memory[]>([]);
+  const [memories,setMemories]=useState<Memory[]>([]);\n  const [episodes,setEpisodes]=useState<Episode[]>([]);
   const [query,setQuery]=useState("");
   const [category,setCategory]=useState("");
   const [editing,setEditing]=useState<Memory|null>(null);
@@ -21,7 +21,7 @@ export default function MemoryPage() {
   const [notice,setNotice]=useState("");
   const load=useCallback(async()=>{
     setBusy(true);setError("");
-    try { const params=new URLSearchParams();if(query.trim())params.set("q",query.trim());if(category)params.set("category",category);const data=await request("/memories?"+params.toString());setMemories(data.memories??[]); }
+    try { const params=new URLSearchParams();if(query.trim())params.set("q",query.trim());if(category)params.set("category",category);const [data,episodeData]=await Promise.all([request("/memories?"+params.toString()),request("/memory/episodes?limit=50")]);setMemories(data.memories??[]);setEpisodes(episodeData.episodes??[]); }
     catch(e){setError(e instanceof Error?e.message:String(e));} finally{setBusy(false);}
   },[query,category]);
   useEffect(()=>{void load();},[load]);
@@ -66,5 +66,12 @@ export default function MemoryPage() {
         <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"flex-start"}}><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span className="status-pill">{m.category}</span><small className="muted-text">{new Date(m.updated_at).toLocaleString()}</small></div><div style={{display:"flex",gap:6}}><button className="icon-button" title="编辑" onClick={()=>beginEdit(m)}><Pencil size={15}/></button><button className="icon-button" title="删除" disabled={busy} onClick={()=>void remove(m)}><Trash2 size={15}/></button></div></div>
         <div style={{whiteSpace:"pre-wrap",lineHeight:1.65}}>{m.content}</div>{(m.source_session_title||m.source_session_id)&&<small className="muted-text">来源对话：{m.source_session_title??m.source_session_id}</small>}
       </article>)}</div>}
+    <section style={{display:"grid",gap:10,marginTop:22}}>
+      <div><h2 style={{margin:"0 0 5px"}}>会话记忆</h2><p className="muted-text" style={{margin:0}}>每轮对话完成后自动更新摘要，用于跨会话回顾；原文保存在 SQLite，语义索引由 ChromaDB 提供。</p></div>
+      {episodes.length===0?<p className="muted-text">完成一轮对话后，这里会出现会话摘要。</p>:episodes.map(e=><article key={e.id} style={{border:"1px solid var(--border)",borderRadius:12,padding:14,display:"grid",gap:8}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}><strong>{e.source_session_title??"历史会话"}</strong><small className="muted-text">{new Date(e.updated_at).toLocaleString()}</small></div>
+        <div style={{whiteSpace:"pre-wrap",lineHeight:1.65}}>{e.summary}</div>
+      </article>)}
+    </section>
   </div>;
 }
