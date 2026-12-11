@@ -22,6 +22,8 @@ export async function remember(input: {userId:string;content:string;category?:st
 export async function update(memoryId:string,userId:string,input:{content:string;category?:string}) {
   const content=input.content.trim(),category=input.category??"general";
   if(!db.prepare("SELECT id FROM memories WHERE id=? AND user_id=?").get(memoryId,userId))throw new Error("Memory not found");
+  const previous=db.prepare("SELECT content,category,importance,expires_at FROM memories WHERE id=? AND user_id=?").get(memoryId,userId) as {content:string;category:string;importance:number;expires_at:string|null};
+  db.prepare("INSERT INTO memory_versions(id,memory_id,user_id,content,category,importance,expires_at,changed_at,change_type) VALUES(?,?,?,?,?,?,?,?,?)").run(id(),memoryId,userId,previous.content,previous.category,previous.importance,previous.expires_at,now(),"updated");
   const ts=now();db.prepare("UPDATE memories SET content=?,category=?,updated_at=? WHERE id=? AND user_id=?").run(content,category,ts,memoryId,userId);
   let indexed=false,warning:string|undefined;try{await index("memory",memoryId,userId,content,{category});indexed=true;}catch(e){warning=e instanceof Error?e.message:"Vector index unavailable";}
   return{id:memoryId,content,category,updated_at:ts,indexed,...(warning?{warning}:{})};
@@ -140,4 +142,23 @@ export async function approveMemorySuggestion(suggestionId:string,userId:string,
 export function rejectMemorySuggestion(suggestionId:string,userId:string) {
   const result=db.prepare("UPDATE memory_suggestions SET status='rejected',reviewed_at=? WHERE id=? AND user_id=? AND status='pending'").run(now(),suggestionId,userId);
   return Number(result.changes)>0;
+}
+
+export function listMemoryVersions(memoryId:string,userId:string) {
+  if(!db.prepare("SELECT id FROM memories WHERE id=? AND user_id=?").get(memoryId,userId))return null;
+  return db.prepare("SELECT id,memory_id,content,category,importance,expires_at,changed_at,change_type FROM memory_versions WHERE memory_id=? AND user_id=? ORDER BY changed_at DESC").all(memoryId,userId);
+}
+export async function archiveMemory(memoryId:string,userId:string) {
+  const ts=now();const result=db.prepare("UPDATE memories SET archived_at=?,updated_at=? WHERE id=? AND user_id=? AND archived_at IS NULL").run(ts,ts,memoryId,userId);
+  if(Number(result.changes)>0){try{await withVectorWrite(async()=>{await getVectorStore().delete("memory",[memoryId]);});}catch{}}
+  return Number(result.changes)>0;
+}
+export async function restoreMemory(memoryId:string,userId:string) {
+  const result=db.prepare("UPDATE memories SET archived_at=NULL,expires_at=NULL,updated_at=? WHERE id=? AND user_id=? AND archived_at IS NOT NULL").run(now(),memoryId,userId);
+  if(Number(result.changes)>0){const row=db.prepare("SELECT content,category FROM memories WHERE id=? AND user_id=?").get(memoryId,userId) as {content:string;category:string};try{await index("memory",memoryId,userId,row.content,{category});}catch{}}
+  return Number(result.changes)>0;
+}
+export function expireMemories(userId:string) {
+  const ts=now();const result=db.prepare("UPDATE memories SET archived_at=?,updated_at=? WHERE user_id=? AND archived_at IS NULL AND expires_at IS NOT NULL AND expires_at<=?").run(ts,ts,userId,ts);
+  return Number(result.changes);
 }
