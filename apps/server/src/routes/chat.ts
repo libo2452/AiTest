@@ -123,8 +123,8 @@ export async function executeRoutedMessage(input: { userId: string; message: str
     const model = selectedModel?.providerType === "codex" ? selectedModel.model || undefined : undefined;
     const codex = new CodexCliAdapter(skillLoader, configs, mcpManager, command, model);
     const codexResult = await codex.execute({
-     prompt: [defaultAgent.systemPrompt, profile.systemPrompt, profile.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
-     skills: profile.skillIds, authorizedCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
+     prompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
+     skills: profile?.skillIds ?? [], authorizedCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
      mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
     });
     return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
