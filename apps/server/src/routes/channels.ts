@@ -3,6 +3,7 @@ import { GenericWebhookAdapter } from "../channels/webhook.js";
 import { beginWeChatLogin, disconnectWeChat, pollWeChatLogin, startWeChatMonitor, wechatStatus } from "../channels/wechat-clawbot.js";
 import { chatRoutes } from "./chat.js";
 import { sessions } from "../storage/repositories.js";
+import { configureTT, disconnectTT, startTTMonitor, ttStatus } from "../channels/tt.js";
 
 export const channelRoutes = new Hono();
 const adapter = new GenericWebhookAdapter();
@@ -40,3 +41,7 @@ channelRoutes.post("/channels/wechat-clawbot/disconnect", async c => {
   try { await disconnectWeChat(); return c.json({ ok: true, connected: false }); }
   catch (error) { return c.json({ error: error instanceof Error ? error.message : "Unable to disconnect WeChat" }, 500); }
 });
+
+channelRoutes.get("/channels/tt/status",c=>{try{return c.json(ttStatus());}catch(error){return c.json({error:error instanceof Error?error.message:"Unable to read TT status"},500);}});
+channelRoutes.put("/channels/tt/config",async c=>{try{const body=await c.req.json() as {mtpHost?:string;robotAppId?:string;robotId?:string;robotAppSecret?:string;allowedUsers?:string[];replyMode?:"auto"|"quote";reactionExpr?:string;deviceName?:string;clientVersion?:string};if(!body.mtpHost||!body.robotAppId||!body.robotId||!body.robotAppSecret||!Array.isArray(body.allowedUsers))return c.json({error:"mtpHost、robotAppId、robotId、robotAppSecret、allowedUsers 均为必填"},400);configureTT({mtpHost:body.mtpHost,robotAppId:body.robotAppId,robotId:body.robotId,robotAppSecret:body.robotAppSecret,allowedUsers:body.allowedUsers.map(x=>String(x).trim()).filter(Boolean),replyMode:body.replyMode??"auto",reactionExpr:body.reactionExpr,deviceName:body.deviceName,clientVersion:body.clientVersion});return c.json({ok:true,...ttStatus()});}catch(error){return c.json({error:error instanceof Error?error.message:"Unable to save TT configuration"},400);}});
+channelRoutes.post("/channels/tt/disconnect",c=>{disconnectTT();return c.json({ok:true,...ttStatus()});});
