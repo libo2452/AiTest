@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Brain, Plus, Search, Pencil, Trash2, X, Save, RefreshCw } from "lucide-react";
 type Memory = { id:string; content:string; category:string; source_session_id?:string|null; source_session_title?:string|null; created_at:string; updated_at:string };
-type Episode = { id:string; session_id:string; summary:string; source_session_title?:string|null; created_at:string; updated_at:string };
+type Episode = { id:string; session_id:string; summary:string; source_session_title?:string|null; created_at:string; updated_at:string };\ntype Suggestion = { id:string; content:string; category:string; duplicate_memory_id?:string|null; existing_memory_content?:string|null; created_at:string };
 async function request(path:string, init?:RequestInit) {
   const response=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});
   const data=await response.json().catch(()=>({}));
@@ -11,7 +11,7 @@ async function request(path:string, init?:RequestInit) {
 const categories=["general","preference","profile","project","work","technical"];
 export default function MemoryPage() {
   const [memories,setMemories]=useState<Memory[]>([]);
-  const [episodes,setEpisodes]=useState<Episode[]>([]);
+  const [episodes,setEpisodes]=useState<Episode[]>([]);\n  const [suggestions,setSuggestions]=useState<Suggestion[]>([]);
   const [query,setQuery]=useState("");
   const [category,setCategory]=useState("");
   const [editing,setEditing]=useState<Memory|null>(null);
@@ -23,7 +23,7 @@ export default function MemoryPage() {
   const [notice,setNotice]=useState("");
   const load=useCallback(async()=>{
     setBusy(true);setError("");
-    try { const params=new URLSearchParams();if(query.trim())params.set("q",query.trim());if(category)params.set("category",category);const [data,episodeData]=await Promise.all([request("/memories?"+params.toString()),request("/memory/episodes?limit=50")]);setMemories(data.memories??[]);setEpisodes(episodeData.episodes??[]); }
+    try { const params=new URLSearchParams();if(query.trim())params.set("q",query.trim());if(category)params.set("category",category);const [data,episodeData,suggestionData]=await Promise.all([request("/memories?"+params.toString()),request("/memory/episodes?limit=50"),request("/memory/suggestions?limit=100")]);setMemories(data.memories??[]);setEpisodes(episodeData.episodes??[]);setSuggestions(suggestionData.suggestions??[]); }
     catch(e){setError(e instanceof Error?e.message:String(e));} finally{setBusy(false);}
   },[query,category]);
   useEffect(()=>{void load();},[load]);
@@ -36,6 +36,15 @@ export default function MemoryPage() {
       const result=editing?await request("/memories/"+editing.id,{method:"PUT",body}):await request("/memories",{method:"POST",body});
       setEditing(null);setEditorOpen(false);setContent("");
       setNotice(result.indexed?"记忆已保存并完成语义索引。":"记忆已保存到 SQLite；语义索引暂不可用，可稍后重试。");
+      await load();
+    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  };
+  const reviewSuggestion=async(s:Suggestion,action:"create"|"update"|"reject")=>{
+    if(busy)return;setBusy(true);setError("");setNotice("");
+    try{
+      if(action==="reject")await request("/memory/suggestions/"+s.id+"/reject",{method:"POST"});
+      else await request("/memory/suggestions/"+s.id+"/approve",{method:"POST",body:JSON.stringify({action})});
+      setNotice(action==="reject"?"已忽略这条记忆建议。":action==="update"?"已更新已有长期记忆。":"已保存为长期记忆。");
       await load();
     }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
   };
@@ -68,6 +77,19 @@ export default function MemoryPage() {
         <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"flex-start"}}><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span className="status-pill">{m.category}</span><small className="muted-text">{new Date(m.updated_at).toLocaleString()}</small></div><div style={{display:"flex",gap:6}}><button className="icon-button" title="编辑" onClick={()=>beginEdit(m)}><Pencil size={15}/></button><button className="icon-button" title="删除" disabled={busy} onClick={()=>void remove(m)}><Trash2 size={15}/></button></div></div>
         <div style={{whiteSpace:"pre-wrap",lineHeight:1.65}}>{m.content}</div>{(m.source_session_title||m.source_session_id)&&<small className="muted-text">来源对话：{m.source_session_title??m.source_session_id}</small>}
       </article>)}</div>}
+    <section style={{display:"grid",gap:10}}>
+      <div><h2 style={{margin:"0 0 5px"}}>待确认的记忆建议</h2><p className="muted-text" style={{margin:0}}>Aether 会从对话中识别可能长期有用的偏好、项目约定和稳定背景；未经确认不会自动写入长期记忆。</p></div>
+      {suggestions.length===0?<p className="muted-text">暂无待确认建议。你可以继续正常对话，Aether 会在发现可能值得长期保存的信息时列在这里。</p>:suggestions.map(item=><article key={item.id} style={{border:"1px solid var(--border)",borderRadius:12,padding:14,display:"grid",gap:9}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}><span className="status-pill">{item.category}</span><small className="muted-text">{new Date(item.created_at).toLocaleString()}</small></div>
+        <div style={{whiteSpace:"pre-wrap",lineHeight:1.65}}>{item.content}</div>
+        {item.existing_memory_content&&<div style={{padding:10,borderRadius:8,background:"var(--surface-secondary)"}}><small className="muted-text">可能与已有记忆重复，确认后可选择更新：</small><div style={{whiteSpace:"pre-wrap",marginTop:5}}>{item.existing_memory_content}</div></div>}
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {item.duplicate_memory_id&&<button className="primary-button" disabled={busy} onClick={()=>void reviewSuggestion(item,"update")}>更新已有记忆</button>}
+          <button className={item.duplicate_memory_id?"secondary-button":"primary-button"} disabled={busy} onClick={()=>void reviewSuggestion(item,"create")}>保存为新记忆</button>
+          <button className="secondary-button" disabled={busy} onClick={()=>void reviewSuggestion(item,"reject")}>忽略</button>
+        </div>
+      </article>)}
+    </section>
     <section style={{display:"grid",gap:10,marginTop:22}}>
       <div><h2 style={{margin:"0 0 5px"}}>会话记忆</h2><p className="muted-text" style={{margin:0}}>每轮对话完成后自动更新摘要，用于跨会话回顾；原文保存在 SQLite，语义索引由 ChromaDB 提供。</p></div>
       {episodes.length===0?<p className="muted-text">完成一轮对话后，这里会出现会话摘要。</p>:episodes.map(e=><article key={e.id} style={{border:"1px solid var(--border)",borderRadius:12,padding:14,display:"grid",gap:8}}>
