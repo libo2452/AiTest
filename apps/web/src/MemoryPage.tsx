@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Brain, Plus, Search, Pencil, Trash2, X, Save, RefreshCw } from "lucide-react";
 type Memory = { id:string; content:string; category:string; source_session_id?:string|null; source_session_title?:string|null; created_at:string; updated_at:string };
-type Episode = { id:string; session_id:string; summary:string; source_session_title?:string|null; created_at:string; updated_at:string };\ntype Suggestion = { id:string; content:string; category:string; duplicate_memory_id?:string|null; existing_memory_content?:string|null; created_at:string };
+type Episode = { id:string; session_id:string; summary:string; source_session_title?:string|null; created_at:string; updated_at:string };
+type Suggestion = { id:string; content:string; category:string; duplicate_memory_id?:string|null; existing_memory_content?:string|null; created_at:string };
 async function request(path:string, init?:RequestInit) {
   const response=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});
   const data=await response.json().catch(()=>({}));
@@ -11,7 +12,8 @@ async function request(path:string, init?:RequestInit) {
 const categories=["general","preference","profile","project","work","technical"];
 export default function MemoryPage() {
   const [memories,setMemories]=useState<Memory[]>([]);
-  const [episodes,setEpisodes]=useState<Episode[]>([]);\n  const [suggestions,setSuggestions]=useState<Suggestion[]>([]);
+  const [episodes,setEpisodes]=useState<Episode[]>([]);
+  const [suggestions,setSuggestions]=useState<Suggestion[]>([]);
   const [query,setQuery]=useState("");
   const [category,setCategory]=useState("");
   const [editing,setEditing]=useState<Memory|null>(null);
