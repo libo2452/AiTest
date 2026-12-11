@@ -94,7 +94,7 @@ export async function sendTTFile(input:{userId:string;group?:boolean;fileName:st
  const c=loadConfig();if(!c)throw Object.assign(Error("TT is not configured"),{delivery:"not_sent"});
  if(input.buffer.length>FILE_LIMIT)throw Object.assign(Error("TT outgoing attachment exceeds 50 MiB"),{delivery:"not_sent"});
  const token=extractToken(await controlRequest("getUploadToken"));
- const form=new FormData();form.set("token",token);form.set("file",new Blob([input.buffer],{type:input.mimeType??"application/octet-stream"}),input.fileName);
+ const form=new FormData();form.set("token",token);const uploadBytes=new Uint8Array(input.buffer.length);uploadBytes.set(input.buffer);form.set("file",new Blob([uploadBytes.buffer],{type:input.mimeType??"application/octet-stream"}),input.fileName);
  let response:Response;try{response=await fetch("https://"+c.mtpHost+"/docrest/open/file/uploadfile",{method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(30000)});}catch(error){throw Object.assign(Error("TT attachment upload failed: "+String(error)),{delivery:"not_sent"});}
  if(!response.ok)throw Object.assign(Error("TT attachment upload failed ("+response.status+")"),{delivery:"not_sent"});
  const uploaded=await response.json() as any;const fileId=uploaded?.data?.[0]?.fileId;if(uploaded?.success!==true||typeof fileId!=="string"||!fileId)throw Object.assign(Error("TT upload response did not contain data[0].fileId"),{delivery:"not_sent"});
