@@ -62,7 +62,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
   const saved = await createMemory({ userId: input.userId, content: memoryContent, category: "general", sourceSessionId: input.sessionId });
   retrieval = saved.indexed ? "The user explicitly asked to remember this information. It has been saved as a long-term memory." : "The user explicitly asked to remember this information. It has been saved in SQLite; vector indexing is currently unavailable.";
  }
- try { retrieval += await retrieveContext(input.userId, input.message); } catch (error) { console.warn("Context retrieval unavailable:", error); }
+ try { retrieval += await retrieveContext(input.userId, input.message, input.sessionId); } catch (error) { console.warn("Context retrieval unavailable:", error); }
  intentRuleStore.load(); intentRuleStore.apply();
  const intent = classifier.classify(normalizeMessage({ text: input.message, channel: "web", sourceType: "chat" }));
  await ensureRuntimeConfig();
