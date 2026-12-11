@@ -14,10 +14,10 @@ type EventHandler = (event: RuntimeEvent) => void;
 
 export class AgentRuntime {
   constructor(private readonly model: ModelProvider, private readonly tools: ToolRegistry) {}
-  async run(agent: AgentDefinition, input: string, history: ChatMessage[] = [], context = "", onEvent?: EventHandler): Promise<RunResult> {
+  async run(agent: AgentDefinition, input: string | ChatMessage["content"], history: ChatMessage[] = [], context = "", onEvent?: EventHandler): Promise<RunResult> {
     return this.execute(agent, input, history, context, undefined, undefined, onEvent);
   }
-  async runStream(agent: AgentDefinition, input: string, history: ChatMessage[], context: string, signal: AbortSignal, onDelta: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
+  async runStream(agent: AgentDefinition, input: string | ChatMessage["content"], history: ChatMessage[], context: string, signal: AbortSignal, onDelta: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
     return this.execute(agent, input, history, context, signal, onDelta, onEvent);
   }
   private async execute(agent: AgentDefinition, input: string, history: ChatMessage[], context: string, signal?: AbortSignal, onDelta?: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
