@@ -31,3 +31,8 @@ test("production Codex MCP config additionally enforces read-only tool allowlist
 test("Codex receives no MCP tools when no Skill capability was granted", () => {
   assert.equal(buildCodexToml(configs, manager, [], "test"), "");
 });
+
+test("Codex MCP config follows the explicit service binding instead of exposing another server", () => {
+  const routing = [{ provider: "loki", server: "production-logs", capability: "log.search" }];
+  assert.equal(buildCodexToml(configs, manager, ["log.search"], "production", routing), "");
+});
