@@ -12,7 +12,7 @@ const example=`mcpServers:
       MYSQL_HOST: osit-common-base-db.mysql
       MYSQL_PORT: "33066"
       MYSQL_USER: op_biz
-      MYSQL_PASSWORD: "${GDEALS_MYSQL_OSIT_PASSWORD}"
+      MYSQL_PASSWORD: "\${GDEALS_MYSQL_OSIT_PASSWORD}"
 `;
 async function api(path:string,init?:RequestInit){const r=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error??String(r.status));return d;}
 export default function McpServersPage(){const[content,C]=useState(example),[statuses,S]=useState<Status[]>([]),[busy,B]=useState(false),[error,E]=useState(""),[notice,N]=useState(""),[tools,T]=useState<any[]>([]);
@@ -26,5 +26,5 @@ return <div className="content-panel mcp-config-page"><div className="skills-too
 <div className="mcp-actions"><button className="primary-button" disabled={busy} onClick={()=>void save()}><Save size={14}/> 校验并保存 YAML</button></div>
 <div className="mcp-status-section"><h3>连接状态</h3>{statuses.length?statuses.map(s=><div className="data-row" key={s.id}><div><strong>{s.name||s.id}</strong><small>{s.id} · {s.tools} tools</small>{s.error&&<small className="error-text">{s.error}</small>}</div><span className="mcp-status-value">{s.status==="connected"?<Wifi size={14}/>:<WifiOff size={14}/>} {s.status}</span><button className="secondary-button" disabled={busy} onClick={()=>void reconnect(s.id)}><Plug size={14}/> 重连 / 查看工具</button></div>):<p className="muted-text">尚未配置 MCP Server</p>}</div>
 {tools.length>0&&<div className="mcp-discovered-tools"><h3>已发现工具（{tools.length}）</h3>{tools.map(t=><div className="data-row" key={t.name}><div><strong>{t.name}</strong><small>{t.capability}</small><small>{t.description}</small></div></div>)}</div>}
-<p className="settings-hint">敏感值请使用 ${ENV_NAME} 占位符，并在 Aether 服务端环境变量中设置真实凭据。配置示例：</p><pre className="mcp-yaml-example">{example}</pre></div>;
+<p className="settings-hint">敏感值请使用 \${ENV_NAME} 占位符，并在 Aether 服务端环境变量中设置真实凭据。配置示例：</p><pre className="mcp-yaml-example">{example}</pre></div>;
 }
