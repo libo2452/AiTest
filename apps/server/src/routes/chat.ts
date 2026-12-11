@@ -83,7 +83,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
    const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message, environment) : undefined;
    const manager = await getMcpManager();
    await manager.connectEnabled();
-   const codex = new CodexCliAdapter(await loadMcpServerConfigs(), skillLoader, manager, selectedModel.codexCommand, selectedModel.model || undefined);
+   const codex = new CodexCliAdapter(skillLoader, await loadMcpServerConfigs(), manager, selectedModel.codexCommand, selectedModel.model || undefined);
    const response = await codex.execute({
     prompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy, retrieval, incidentContext ? "Task context (JSON):\n" + JSON.stringify(incidentContext, null, 2) : "", "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
     skills: selectedSkills, authorizedCapabilities: granted,
