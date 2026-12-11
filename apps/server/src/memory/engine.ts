@@ -155,7 +155,7 @@ export async function archiveMemory(memoryId:string,userId:string) {
 }
 export async function restoreMemory(memoryId:string,userId:string) {
   const result=db.prepare("UPDATE memories SET archived_at=NULL,expires_at=NULL,updated_at=? WHERE id=? AND user_id=? AND archived_at IS NOT NULL").run(now(),memoryId,userId);
-  if(Number(result.changes)>0){const row=db.prepare("SELECT content,category FROM memories WHERE id=? AND user_id=?").get(memoryId,userId) as {content:string;category:string};try{await index("memory",memoryId,userId,row.content,{category});}catch{}}
+  if(Number(result.changes)>0){const row=db.prepare("SELECT content,category FROM memories WHERE id=? AND user_id=?").get(memoryId,userId) as {content:string;category:string};try{await index("memory",memoryId,userId,row.content,{category:row.category});}catch{}}
   return Number(result.changes)>0;
 }
 export function expireMemories(userId:string) {
