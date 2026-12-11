@@ -26,8 +26,13 @@ import { ensureWorkflowDefinitions } from "./workflows.js";
 import { getMcpManager } from "./mcp.js";
 import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 import { createMemory } from "./memory.js";
+import { completeMemoryTurn } from "../memory/engine.js";
 import { CodexCliAdapter } from "../agents/codex-adapter.js";
 import { loadMcpServerConfigs } from "../mcp/config.js";
+async function archiveCompletedTurn(userId: string, sessionId: string, userMessage: string, assistantMessage: string) {
+ try { await completeMemoryTurn(userId, sessionId, userMessage, assistantMessage); }
+ catch (error) { console.warn("[Memory] session archive failed:", error); }
+}
 function explicitMemoryContent(message: string): string | undefined {
  const value = message.trim();
  const leading = value.match(/^(?:请)?(?:帮我)?(?:记住|记下来|记一下|记下|写入记忆|保存到记忆(?:中)?)[：:，,\\s]+([\\s\\S]+)$/);
@@ -121,6 +126,7 @@ chatRoutes.post("/chat", async c => {
  try {
   const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
   const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
+  await archiveCompletedTurn(userId, sessionId, parsed.data.message, result.content);
   runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id);
   return c.json({ sessionId, agentId: defaultAgent.id, ...result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
  } catch (error) { const message = error instanceof Error ? error.message : "Agent execution failed"; runs.fail(run.id, message); events.add("run.failed", { error: message }, sessionId, run.id); return c.json({ sessionId, error: message }, 502); }
@@ -149,6 +155,7 @@ chatRoutes.post("/workflows/:id/runs", async c => {
   });
   const result = execution.result;
   messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus });
+  await archiveCompletedTurn(userId, sessionId, message, result.content);
   runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id);
   return c.json({ runId: run.id, sessionId, workflowId: execution.workflowId, status: execution.workflowStatus, result });
  } catch (error) {
@@ -172,6 +179,7 @@ chatRoutes.post("/chat/stream", async c => {
    try {
     const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
     const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
+    await archiveCompletedTurn(userId, sessionId, parsed.data.message, result.content);
     runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id); send({ type: "done", result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
    } catch (error) {
     if (aborter.signal.aborted || (error instanceof Error && error.name === "AbortError")) { runs.fail(run.id, "Generation cancelled"); events.add("run.cancelled", {}, sessionId, run.id); }
