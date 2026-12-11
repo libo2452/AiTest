@@ -63,3 +63,78 @@ export async function completeMemoryTurn(userId:string,sessionId:string,userMess
   updateWorkingMemory(userId,sessionId,{currentGoal:userMessage.slice(0,1000),latestOutcome:assistantMessage.slice(0,1000),lastUpdated:now()});
   return summarize(userId,sessionId);
 }
+
+type MemoryCandidate = { content: string; category: string };
+function normalizeMemory(value: string) { return value.toLowerCase().replace(/[\\s\\p{P}\\p{S}，。！？；：、“”‘’（）【】《》]/gu, ""); }
+function categoryForMemory(value: string) {
+  if (/(喜欢|偏好|prefer|preference|习惯|always|默认)/i.test(value)) return "preference";
+  if (/(项目|project|架构|技术栈|采用|使用|数据库|框架|语言|typescript|java|node)/i.test(value)) return "project";
+  if (/(我是|我在|负责|职业|工作|role|work)/i.test(value)) return "profile";
+  return "general";
+}
+export function extractMemoryCandidates(message: string): MemoryCandidate[] {
+  const patterns = [
+    /(?:我(?:目前|现在|主要|通常|一般|长期)?(?:偏好|喜欢|习惯|倾向于)|我的(?:偏好|习惯|工作方式|技术栈|职业是)|我主要使用|我长期使用|以后(?:请|都|默认|优先)|默认(?:使用|采用|选择)|本项目(?:使用|采用|基于|约定|要求)|这个项目(?:使用|采用|基于)|我们(?:决定|约定|统一使用|采用)|I prefer|I usually use|I work with|my role is|our project uses|we decided|please always)/i
+  ];
+  const parts = message.split(/(?<=[。！？.!?；;])\s*|\n+/).map(x => x.trim()).filter(Boolean);
+  const candidates: MemoryCandidate[] = [];
+  for (const part of parts) {
+    if (part.length < 8 || part.length > 700 || !patterns.some(pattern => pattern.test(part))) continue;
+    const content = part.replace(/^[\\s>*#-]+/, "").trim();
+    if (!content || normalizeMemory(content).length < 6) continue;
+    if (!candidates.some(x => normalizeMemory(x.content) === normalizeMemory(content))) candidates.push({ content, category: categoryForMemory(content) });
+  }
+  return candidates.slice(0, 4);
+}
+function possibleDuplicate(userId: string, content: string, category: string) {
+  const rows = db.prepare("SELECT id,content FROM memories WHERE user_id=? AND category=? ORDER BY updated_at DESC LIMIT 100").all(userId,category) as Array<{id:string;content:string}>;
+  const target = normalizeMemory(content);
+  if (!target) return null;
+  const grams = (value:string) => new Set(Array.from({length:Math.max(0,value.length-2)},(_,i)=>value.slice(i,i+3)));
+  const targetGrams=grams(target);
+  let best:{id:string;score:number}|null=null;
+  for(const row of rows){
+    const candidate=normalizeMemory(row.content);
+    if(candidate===target)return row.id;
+    const other=grams(candidate);
+    if(!targetGrams.size||!other.size)continue;
+    let overlap=0;for(const gram of targetGrams)if(other.has(gram))overlap++;
+    const score=overlap/(targetGrams.size+other.size-overlap);
+    if(score>=0.58&&(!best||score>best.score))best={id:row.id,score};
+  }
+  return best?.id??null;
+}
+export function proposeMemoryCandidates(userId:string,sessionId:string,message:string) {
+  const candidates=extractMemoryCandidates(message),ts=now(),created:any[]=[];
+  for(const candidate of candidates){
+    const normalized=normalizeMemory(candidate.content);
+    const existing=db.prepare("SELECT id FROM memory_suggestions WHERE user_id=? AND status='pending'").all(userId) as Array<{id:string}>;
+    const pending=existing.some(row=>{
+      const found=db.prepare("SELECT content FROM memory_suggestions WHERE id=?").get(row.id) as {content:string}|undefined;
+      return !!found&&normalizeMemory(found.content)===normalized;
+    });
+    if(pending)continue;
+    const suggestionId=id(),duplicateMemoryId=possibleDuplicate(userId,candidate.content,candidate.category);
+    db.prepare("INSERT INTO memory_suggestions(id,user_id,session_id,content,category,status,duplicate_memory_id,created_at) VALUES(?,?,?,?,?,'pending',?,?)")
+      .run(suggestionId,userId,sessionId,candidate.content,candidate.category,duplicateMemoryId,ts);
+    created.push({id:suggestionId,...candidate,duplicate_memory_id:duplicateMemoryId,created_at:ts});
+  }
+  return created;
+}
+export function listMemorySuggestions(userId:string,limit=100) {
+  return db.prepare("SELECT s.*,m.content AS existing_memory_content FROM memory_suggestions s LEFT JOIN memories m ON m.id=s.duplicate_memory_id AND m.user_id=s.user_id WHERE s.user_id=? AND s.status='pending' ORDER BY s.created_at DESC LIMIT ?").all(userId,limit);
+}
+export async function approveMemorySuggestion(suggestionId:string,userId:string,action:"create"|"update"="create") {
+  const suggestion=db.prepare("SELECT * FROM memory_suggestions WHERE id=? AND user_id=? AND status='pending'").get(suggestionId,userId) as {id:string;content:string;category:string;source_session_id?:string;session_id?:string;duplicate_memory_id?:string}|undefined;
+  if(!suggestion)throw new Error("Pending memory suggestion not found");
+  let saved;
+  const targetId=action==="update"?suggestion.duplicate_memory_id:undefined;
+  if(targetId&&db.prepare("SELECT id FROM memories WHERE id=? AND user_id=?").get(targetId,userId))saved=await update(targetId,userId,{content:suggestion.content,category:suggestion.category});
+  else saved=await remember({userId,content:suggestion.content,category:suggestion.category,sourceSessionId:suggestion.session_id});
+  db.prepare("UPDATE memory_suggestions SET status='approved',reviewed_at=? WHERE id=? AND user_id=?").run(now(),suggestionId,userId);
+  return saved;
+}
+export function rejectMemorySuggestion(suggestionId:string,userId:string) {
+  const result=db.prepare("UPDATE memory_suggestions SET status='rejected',reviewed_at=? WHERE id=? AND user_id=? AND status='pending'").run(now(),suggestionId,userId);
+  return Number(result.changes)>0;
+}
