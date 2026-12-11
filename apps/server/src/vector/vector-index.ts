@@ -39,7 +39,8 @@ export async function rebuildAllVectorIndexes(): Promise<RebuildResult> {
     const target = getVectorStore(nextCollection);
     const chunks = db.prepare(`SELECT c.id,c.content,d.user_id,d.id AS document_id,d.name
       FROM chunks c JOIN documents d ON d.id=c.document_id ORDER BY d.user_id,d.id,c.ordinal`).all() as Array<{id:string;content:string;user_id:string;document_id:string;name:string}>;
-    const memories = db.prepare("SELECT id,user_id,content,category FROM memories ORDER BY user_id,id").all() as Array<{id:string;user_id:string;content:string;category:string}>;\n    const episodes = db.prepare("SELECT id,user_id,session_id,summary AS content FROM session_memories ORDER BY user_id,session_id").all() as Array<{id:string;user_id:string;session_id:string;content:string}>;
+    const memories = db.prepare("SELECT id,user_id,content,category FROM memories ORDER BY user_id,id").all() as Array<{id:string;user_id:string;content:string;category:string}>;
+    const episodes = db.prepare("SELECT id,user_id,session_id,summary AS content FROM session_memories ORDER BY user_id,session_id").all() as Array<{id:string;user_id:string;session_id:string;content:string}>;
     const dimensionCheck = new Set<number>();
     const index = async (kind: "knowledge" | "memory" | "episode", rows: Array<{id:string;content:string;metadata:Record<string,string>}>) => {
       const cfg = embeddingConfig.get();
@@ -52,7 +53,8 @@ export async function rebuildAllVectorIndexes(): Promise<RebuildResult> {
       }
     };
     await index("knowledge", chunks.map(x => ({ id:x.id, content:x.content, metadata:{userId:x.user_id,documentId:x.document_id,name:x.name} })));
-    await index("memory", memories.map(x => ({ id:x.id, content:x.content, metadata:{userId:x.user_id,category:x.category} })));\n    await index("episode", episodes.map(x => ({ id:x.id, content:x.content, metadata:{userId:x.user_id,sessionId:x.session_id} })));
+    await index("memory", memories.map(x => ({ id:x.id, content:x.content, metadata:{userId:x.user_id,category:x.category} })));
+    await index("episode", episodes.map(x => ({ id:x.id, content:x.content, metadata:{userId:x.user_id,sessionId:x.session_id} })));
     if (dimensionCheck.size > 1) throw new Error("Embedding API returned inconsistent vector dimensions during rebuild");
     db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
       .run(activeKey, nextCollection, now());
