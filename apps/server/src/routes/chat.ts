@@ -12,6 +12,7 @@ import { ContextBuilder } from "../context/context-builder.js";
 import { mcpBindingRegistry } from "../mcp/bindings.js";
 import { calculatorTool } from "../tools/calculator.js";
 import { ConfigurableModelProvider } from "../providers/configurable-model.js";
+import { modelRegistry } from "../config/models.js";
 import { events, messages, runs, sessions } from "../storage/repositories.js";
 import { currentUserId } from "../middleware/auth.js";
 import { normalizeMessage } from "../intent/normalizer.js";
@@ -72,7 +73,26 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
   if (intent.missingFields.length) retrieval += "\n\nRequired information is missing. Ask the user for: " + intent.missingFields.join(", ") + ". Do not invent it.";
-  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId), tools);
+  const selectedModel = modelRegistry.resolve(input.modelId ?? profile?.modelId);
+  if (selectedModel.providerType === "codex") {
+   if (input.imageDataUrls?.length) throw new Error("本地 Codex 通道暂不支持当前对话的图片附件，请切换到多模态模型处理图片。");
+   const selectedSkills = profile?.skillIds ?? [];
+   const loadedSkills = await Promise.all(selectedSkills.map(skillId => skillLoader.load(skillId)));
+   const granted = [...new Set(loadedSkills.flatMap(skill => skill.capabilities ?? []))].filter(capability => (profile?.allowedCapabilities ?? []).includes(capability));
+   const environment = input.environment ?? intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : "unknown");
+   const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message, environment) : undefined;
+   const manager = await getMcpManager();
+   await manager.connectEnabled();
+   const codex = new CodexCliAdapter(await loadMcpServerConfigs(), skillLoader, manager, selectedModel.codexCommand, selectedModel.model || undefined);
+   const response = await codex.execute({
+    prompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy, retrieval, incidentContext ? "Task context (JSON):\n" + JSON.stringify(incidentContext, null, 2) : "", "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
+    skills: selectedSkills, authorizedCapabilities: granted,
+    environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
+    mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
+   });
+   return { result: { content: response.content, steps: response.events, toolCalls: 0 }, intent };
+  }
+  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? profile?.modelId), tools);
   const userContent = input.imageDataUrls?.length ? [{ type: "text" as const, text: input.message }, ...input.imageDataUrls.map(url => ({ type: "image_url" as const, image_url: { url, detail: "auto" as const } }))] : input.message;
   const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, userContent, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, userContent, input.history, retrieval, input.onRuntimeEvent);
   return { result, intent };
@@ -96,13 +116,16 @@ export async function executeRoutedMessage(input: { userId: string; message: str
   onEvent: event => input.onWorkflowEvent?.(event),
   async agentExecutor(agentId, values) {
    const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
-   if (profile?.channel?.type === "codex") {
+   const selectedModel = modelRegistry.resolve(input.modelId ?? profile?.modelId);
+   if (profile?.channel?.type === "codex" || selectedModel.providerType === "codex") {
     const configs = await loadMcpServerConfigs();
-    const codex = new CodexCliAdapter(skillLoader, configs, mcpManager);
+    const command = selectedModel.providerType === "codex" ? selectedModel.codexCommand : undefined;
+    const model = selectedModel.providerType === "codex" ? selectedModel.model || undefined : undefined;
+    const codex = new CodexCliAdapter(skillLoader, configs, mcpManager, command, model);
     const codexResult = await codex.execute({
-     prompt: [defaultAgent.systemPrompt, profile.systemPrompt, profile.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + message.content).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
+     prompt: [defaultAgent.systemPrompt, profile.systemPrompt, profile.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
      skills: profile.skillIds, authorizedCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
-     signal: input.signal, onDelta: input.onDelta
+     mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
     });
     return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
    }
