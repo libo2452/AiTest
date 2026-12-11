@@ -14,14 +14,14 @@ type EventHandler = (event: RuntimeEvent) => void;
 
 export class AgentRuntime {
   constructor(private readonly model: ModelProvider, private readonly tools: ToolRegistry) {}
-  async run(agent: AgentDefinition, input: string | ChatMessage["content"], history: ChatMessage[] = [], context = "", onEvent?: EventHandler): Promise<RunResult> {
+  async run(agent: AgentDefinition, input: string | import("./types.js").ChatContentPart[], history: ChatMessage[] = [], context = "", onEvent?: EventHandler): Promise<RunResult> {
     return this.execute(agent, input, history, context, undefined, undefined, onEvent);
   }
   async runStream(agent: AgentDefinition, input: string | ChatMessage["content"], history: ChatMessage[], context: string, signal: AbortSignal, onDelta: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
     return this.execute(agent, input, history, context, signal, onDelta, onEvent);
   }
   private async execute(agent: AgentDefinition, input: string, history: ChatMessage[], context: string, signal?: AbortSignal, onDelta?: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
-    const messages: ChatMessage[] = [{ role: "system", content: agent.systemPrompt + context }, ...history, { role: "user", content: input }];
+    const messages: ChatMessage[] = [{ role: "system", content: agent.systemPrompt + context }, ...history, { role: "user", content: input as string }];
     let toolCalls = 0, content = "";
     for (let step = 1; step <= agent.maxSteps; step++) {
       if (signal?.aborted) throw new DOMException("Generation stopped", "AbortError");
@@ -36,7 +36,7 @@ export class AgentRuntime {
       if (!message) throw new Error("Model returned an empty response");
       messages.push(message);
       const calls = message.tool_calls ?? [];
-      if (!calls.length) return { content: content || (typeof message.content === "string" ? message.content : ""), steps: step, toolCalls };
+      if (!calls.length) return { content: content || message.content || "", steps: step, toolCalls };
       for (const call of calls) {
         if (signal?.aborted) throw new DOMException("Generation stopped", "AbortError");
         let args: unknown;
