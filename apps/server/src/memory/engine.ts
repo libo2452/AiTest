@@ -61,7 +61,10 @@ export async function summarize(userId:string,sessionId:string) {
 }
 export async function completeMemoryTurn(userId:string,sessionId:string,userMessage:string,assistantMessage:string) {
   updateWorkingMemory(userId,sessionId,{currentGoal:userMessage.slice(0,1000),latestOutcome:assistantMessage.slice(0,1000),lastUpdated:now()});
-  return summarize(userId,sessionId);
+  const summary=await summarize(userId,sessionId);
+  const explicit=/记住|记下来|记一下|写入记忆|保存到记忆/.test(userMessage);
+  const suggestions=explicit?[]:proposeMemoryCandidates(userId,sessionId,userMessage);
+  return { ...summary, suggestions };
 }
 
 type MemoryCandidate = { content: string; category: string };
