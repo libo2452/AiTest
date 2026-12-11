@@ -116,11 +116,11 @@ export async function executeRoutedMessage(input: { userId: string; message: str
   onEvent: event => input.onWorkflowEvent?.(event),
   async agentExecutor(agentId, values) {
    const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
-   const selectedModel = modelRegistry.resolve(input.modelId ?? profile?.modelId);
-   if (profile?.channel?.type === "codex" || selectedModel.providerType === "codex") {
+   const selectedModel = input.modelId || profile?.modelId ? modelRegistry.resolve(input.modelId ?? profile?.modelId) : undefined;
+   if (profile?.channel?.type === "codex" || selectedModel?.providerType === "codex") {
     const configs = await loadMcpServerConfigs();
-    const command = selectedModel.providerType === "codex" ? selectedModel.codexCommand : undefined;
-    const model = selectedModel.providerType === "codex" ? selectedModel.model || undefined : undefined;
+    const command = selectedModel?.providerType === "codex" ? selectedModel.codexCommand : undefined;
+    const model = selectedModel?.providerType === "codex" ? selectedModel.model || undefined : undefined;
     const codex = new CodexCliAdapter(skillLoader, configs, mcpManager, command, model);
     const codexResult = await codex.execute({
      prompt: [defaultAgent.systemPrompt, profile.systemPrompt, profile.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
