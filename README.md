@@ -62,6 +62,10 @@ If you previously used the named Docker volume `chroma_data`, back it up or copy
 
 Verification: `pnpm typecheck && pnpm test && pnpm build`
 
+## Legacy Microsoft Office files
+
+The knowledge-base importer and message attachments also accept legacy `.doc`, `.xls` and `.ppt` files through an optional LibreOffice conversion step. Install LibreOffice on the Aether server host/container and ensure `soffice` is on PATH. If the executable is elsewhere, set `LIBREOFFICE_PATH=/absolute/path/to/soffice`. When LibreOffice is absent, modern formats and other supported files continue to work; importing a legacy file returns an explicit installation hint. Legacy files are converted in an isolated temporary directory to plain text and the temporary files are removed after conversion. Text extraction does not preserve complex layout, charts, or all spreadsheet structure. The conversion process is time-limited; scanned PDFs are not covered by this feature.
+
 ## End-to-end MCP demo
 
 The example MCP config enables a local stdio log server. From the repository root:
