@@ -17,10 +17,10 @@ export class AgentRuntime {
   async run(agent: AgentDefinition, input: string | import("./types.js").ChatContentPart[], history: ChatMessage[] = [], context = "", onEvent?: EventHandler): Promise<RunResult> {
     return this.execute(agent, input, history, context, undefined, undefined, onEvent);
   }
-  async runStream(agent: AgentDefinition, input: string | ChatMessage["content"], history: ChatMessage[], context: string, signal: AbortSignal, onDelta: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
+  async runStream(agent: AgentDefinition, input: string | import("./types.js").ChatContentPart[], history: ChatMessage[], context: string, signal: AbortSignal, onDelta: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
     return this.execute(agent, input, history, context, signal, onDelta, onEvent);
   }
-  private async execute(agent: AgentDefinition, input: string, history: ChatMessage[], context: string, signal?: AbortSignal, onDelta?: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
+  private async execute(agent: AgentDefinition, input: string | import("./types.js").ChatContentPart[], history: ChatMessage[], context: string, signal?: AbortSignal, onDelta?: (content: string) => void, onEvent?: EventHandler): Promise<RunResult> {
     const messages: ChatMessage[] = [{ role: "system", content: agent.systemPrompt + context }, ...history, { role: "user", content: input as string }];
     let toolCalls = 0, content = "";
     for (let step = 1; step <= agent.maxSteps; step++) {
