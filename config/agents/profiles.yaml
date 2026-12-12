@@ -1,7 +1,6 @@
 profiles:
   - id: production-incident
     name: Production Incident Analyst
-    intents: [prod_incident]
     workflowId: production-incident-workflow
     mode: read_only
     requiredContext: [traceId]
@@ -17,7 +16,6 @@ profiles:
       Never claim a tool ran when it did not. Never recommend an unapproved production mutation as an executed action.
   - id: test-incident
     name: Test Incident Analyst
-    intents: [test_incident]
     workflowId: test-incident-workflow
     mode: automatic
     requiredContext: []
