@@ -1,6 +1,7 @@
 import {Hono} from "hono";
 import {fileURLToPath} from "node:url";
 import {SkillLoader} from "../plugins/skill-loader.js";
+import {SkillHubClient} from "../plugins/skill-market.js";
 const loader=new SkillLoader(fileURLToPath(new URL("../../../../skills/",import.meta.url)));const skillHub=new SkillHubClient();
 export const skillRoutes=new Hono();
 skillRoutes.get("/skills",async c=>{try{return c.json({skills:await loader.listDetailed()});}catch(e){return c.json({error:e instanceof Error?e.message:"Skill listing failed"},500);}});
