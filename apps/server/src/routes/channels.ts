@@ -3,7 +3,8 @@ import { GenericWebhookAdapter } from "../channels/webhook.js";
 import { beginWeChatLogin, disconnectWeChat, pollWeChatLogin, startWeChatMonitor, wechatStatus } from "../channels/wechat-clawbot.js";
 import { chatRoutes } from "./chat.js";
 import { sessions } from "../storage/repositories.js";
-import { configureTT, disconnectTT, startTTMonitor, ttStatus } from "../channels/tt.js";\nimport { configureFeishu, disconnectFeishu, feishuStatus, receiveFeishuEvent } from "../channels/feishu.js";
+import { configureTT, disconnectTT, startTTMonitor, ttStatus } from "../channels/tt.js";
+import { configureFeishu, disconnectFeishu, feishuStatus, receiveFeishuEvent } from "../channels/feishu.js";
 
 export const channelRoutes = new Hono();
 const adapter = new GenericWebhookAdapter();
