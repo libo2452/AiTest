@@ -91,7 +91,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
     prompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy, retrieval, incidentContext ? "Task context (JSON):\n" + JSON.stringify(incidentContext, null, 2) : "", "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
     skills: selectedSkills, authorizedCapabilities: granted,
     environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
-    mcpRouting: agentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
+    mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
    });
    return { result: { content: response.content, steps: response.events, toolCalls: 0 }, intent };
   }
