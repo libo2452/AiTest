@@ -133,12 +133,12 @@ export async function executeRoutedMessage(input: { userId: string; message: str
     const codexResult = await codex.execute({
      prompt: [defaultAgent.systemPrompt, selectedProfile?.systemPrompt, selectedProfile?.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
      skills: selectedProfile?.skillIds ?? [], authorizedCapabilities: agentCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
-     mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
+     mcpRouting: agentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
     });
     return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
    }
    const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: selectedProfile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, selectedProfile?.systemPrompt, selectedProfile?.environmentPolicy].filter(Boolean).join("\n\n") };
-   const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? profile?.modelId), tools);
+   const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? selectedProfile?.modelId), tools);
    return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
  });
