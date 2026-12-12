@@ -56,7 +56,7 @@ async function ensureRuntimeConfig() {
  await runtimeConfigLoad;
 }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
-export async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; imageDataUrls?: string[]; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
+export async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; imageDataUrls?: string[]; agentId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
  let retrieval = "";
  const memoryContent = explicitMemoryContent(input.message);
  if (memoryContent) {
@@ -67,9 +67,12 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  intentRuleStore.load(); intentRuleStore.apply();
  const intent = classifier.classify(normalizeMessage({ text: input.message, channel: "web", sourceType: "chat" }));
  await ensureRuntimeConfig();
- const profile = input.workflowId ? profileRegistry.list().find(item => item.workflowId === input.workflowId) ?? profileRegistry.findByIntent(intent.intent) : profileRegistry.findByIntent(intent.intent);
+ const profile = input.agentId ? profileRegistry.get(input.agentId) : undefined;
  const routed = intentRouter.route(intent, profile);
- const decision = input.workflowId ? { ...routed, workflowId: input.workflowId, mode: input.environment === "production" ? "read_only" as const : routed.mode } : routed;
+ await ensureWorkflows();
+ const matchedWorkflow = workflowRegistry.findByIntent(intent.intent);
+ const selectedWorkflowId = input.workflowId ?? matchedWorkflow?.id;
+ const decision = { ...routed, ...(selectedWorkflowId ? { workflowId: selectedWorkflowId } : {}), mode: input.environment === "production" ? "read_only" as const : routed.mode };
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
   if (intent.missingFields.length) retrieval += "\n\nRequired information is missing. Ask the user for: " + intent.missingFields.join(", ") + ". Do not invent it.";
@@ -97,8 +100,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
   const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, userContent, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, userContent, input.history, retrieval, input.onRuntimeEvent);
   return { result, intent };
  }
- await ensureWorkflows();
- const definition = workflowRegistry.get(decision.workflowId);
+ const definition = workflowRegistry.get(decision.workflowId!);
  const environment = input.environment ?? intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
  const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message, environment) : undefined;
  const profileSkills = profile ? await Promise.all(profile.skillIds.map(skillId => skillLoader.load(skillId))) : [];
@@ -148,7 +150,7 @@ chatRoutes.post("/chat", async c => {
  const sessionId = String(session.id), history = messages.list(sessionId).map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) }));
  messages.add(sessionId, "user", parsed.data.message); const run = runs.start(sessionId, defaultAgent.id); events.add("run.started", { agentId: defaultAgent.id }, sessionId, run.id);
  try {
-  const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, imageDataUrls: parsed.data.imageDataUrls, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
+  const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, agentId: parsed.data.agentId, imageDataUrls: parsed.data.imageDataUrls, onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id), onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id) });
   const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
   await archiveCompletedTurn(userId, sessionId, parsed.data.message, result.content);
   runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id);
@@ -173,7 +175,7 @@ chatRoutes.post("/workflows/:id/runs", async c => {
  const abort = () => aborter.abort();
  c.req.raw.signal.addEventListener("abort", abort, { once: true });
  try {
-  const execution = await executeRoutedMessage({ userId, message, history, sessionId, workflowId: c.req.param("id"), environment, modelId: typeof body.modelId === "string" ? body.modelId : undefined, signal: aborter.signal,
+  const execution = await executeRoutedMessage({ userId, message, history, sessionId, workflowId: c.req.param("id"), environment, agentId: typeof body.agentId === "string" ? body.agentId : undefined, modelId: typeof body.modelId === "string" ? body.modelId : undefined, signal: aborter.signal,
    onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id),
    onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id)
   });
@@ -201,7 +203,7 @@ chatRoutes.post("/chat/stream", async c => {
   const send = (value: unknown) => { if (!aborter.signal.aborted) controller.enqueue(encoder.encode("data: " + JSON.stringify(value) + "\n\n")); };
   void (async () => { send({ type: "session", sessionId, agentId: defaultAgent.id, runId: run.id });
    try {
-    const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, imageDataUrls: parsed.data.imageDataUrls, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
+    const execution = await executeRoutedMessage({ userId, message: parsed.data.message, history, sessionId, modelId: parsed.data.modelId, agentId: parsed.data.agentId, imageDataUrls: parsed.data.imageDataUrls, signal: aborter.signal, onDelta: content => send({ type: "delta", content }), onRuntimeEvent: event => { events.add(event.type, event, sessionId, run.id); send({ type: "run.event", event }); }, onWorkflowEvent: event => { events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id); send({ type: "run.event", event }); } });
     const result = execution.result; messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId });
     await archiveCompletedTurn(userId, sessionId, parsed.data.message, result.content);
     runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id); send({ type: "done", result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
