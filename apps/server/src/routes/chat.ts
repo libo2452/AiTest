@@ -71,7 +71,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  const routed = intentRouter.route(intent, profile);
  await ensureWorkflows();
  const matchedWorkflow = workflowRegistry.findByIntent(intent.intent);
- const selectedWorkflowId = input.workflowId ?? matchedWorkflow?.id;
+ const selectedWorkflowId = input.workflowId ?? profile?.workflowId ?? matchedWorkflow?.id;
  const decision = { ...routed, ...(selectedWorkflowId ? { workflowId: selectedWorkflowId } : {}), mode: input.environment === "production" ? "read_only" as const : routed.mode };
  input.onWorkflowEvent?.({ type: "intent.classified", intent, decision, profileId: profile?.id });
  if (!decision.workflowId) {
@@ -91,11 +91,11 @@ export async function executeRoutedMessage(input: { userId: string; message: str
     prompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy, retrieval, incidentContext ? "Task context (JSON):\n" + JSON.stringify(incidentContext, null, 2) : "", "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
     skills: selectedSkills, authorizedCapabilities: granted,
     environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
-    mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
+    mcpRouting: agentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
    });
    return { result: { content: response.content, steps: response.events, toolCalls: 0 }, intent };
   }
-  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? profile?.modelId), tools);
+  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? selectedProfile?.modelId), tools);
   const userContent = input.imageDataUrls?.length ? [{ type: "text" as const, text: input.message }, ...input.imageDataUrls.map(url => ({ type: "image_url" as const, image_url: { url, detail: "auto" as const } }))] : input.message;
   const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, userContent, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, userContent, input.history, retrieval, input.onRuntimeEvent);
   return { result, intent };
@@ -103,11 +103,13 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  const definition = workflowRegistry.get(decision.workflowId!);
  const environment = input.environment ?? intent.context.environment ?? (intent.intent === "prod_incident" ? "production" : definition.context?.environment as "test" | "staging" | undefined);
  const incidentContext = profile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, profile, input.message, environment) : undefined;
- const profileSkills = profile ? await Promise.all(profile.skillIds.map(skillId => skillLoader.load(skillId))) : [];
+ const workflowAgentProfiles = [...new Set(definition.steps.filter(step => step.type === "agent" && step.agent).map(step => step.agent!))].map(agentId => profileRegistry.get(agentId)).filter((item): item is NonNullable<typeof item> => Boolean(item));
+ const executionProfiles = [...new Map([...(profile ? [profile] : []), ...workflowAgentProfiles].map(item => [item.id,item])).values()];
+ const profileSkills = await Promise.all(executionProfiles.flatMap(item => item.skillIds.map(skillId => skillLoader.load(skillId))));
  const grantedBySkills = [...new Set(profileSkills.flatMap(skill => skill.capabilities ?? []))];
- const capabilityCeiling = profile?.allowedCapabilities ?? [];
+ const capabilityCeiling = [...new Set(executionProfiles.flatMap(item => item.allowedCapabilities))];
  const authorizedCapabilities = grantedBySkills.filter(capability => capabilityCeiling.includes(capability));
- input.onWorkflowEvent?.({ type: "agent.profile.loaded", profileId: profile?.id, skillIds: profile?.skillIds ?? [], authorizedCapabilities, capabilityCeiling, channel: profile?.channel?.type ?? "model" });
+ input.onWorkflowEvent?.({ type: "agent.profiles.loaded", profileIds: executionProfiles.map(item => item.id), authorizedCapabilities, capabilityCeiling });
  const pluginRegistry = new PluginRegistry();
  const mcpManager = await getMcpManager();
  await mcpManager.connectEnabled();
@@ -117,21 +119,25 @@ export async function executeRoutedMessage(input: { userId: string; message: str
   plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode, authorizedCapabilities, capabilityCeiling }, signal: input.signal,
   onEvent: event => input.onWorkflowEvent?.(event),
   async agentExecutor(agentId, values) {
-   const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(incidentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
-   const selectedModel = input.modelId || profile?.modelId ? modelRegistry.resolve(input.modelId ?? profile?.modelId) : undefined;
-   if (profile?.channel?.type === "codex" || selectedModel?.providerType === "codex") {
+   const selectedProfile = profileRegistry.get(agentId) ?? profile;
+   const agentSkills = selectedProfile ? await Promise.all(selectedProfile.skillIds.map(skillId => skillLoader.load(skillId))) : [];
+   const agentCapabilities = [...new Set(agentSkills.flatMap(skill => skill.capabilities ?? []))].filter(capability => (selectedProfile?.allowedCapabilities ?? []).includes(capability));
+   const agentContext = selectedProfile ? new ContextBuilder(serviceRegistry, mcpBindingRegistry).build(intent, selectedProfile, input.message, environment) : incidentContext;
+   const workflowContext = retrieval + "\n\nIncident context (JSON):\n" + JSON.stringify(agentContext ?? {}, null, 2) + "\n\nWorkflow execution context (JSON; report unavailable tools honestly):\n" + JSON.stringify(values, null, 2);
+   const selectedModel = input.modelId || selectedProfile?.modelId ? modelRegistry.resolve(input.modelId ?? selectedProfile?.modelId) : undefined;
+   if (selectedProfile?.channel?.type === "codex" || selectedModel?.providerType === "codex") {
     const configs = await loadMcpServerConfigs();
     const command = selectedModel?.providerType === "codex" ? selectedModel.codexCommand : undefined;
     const model = selectedModel?.providerType === "codex" ? selectedModel.model || undefined : undefined;
     const codex = new CodexCliAdapter(skillLoader, configs, mcpManager, command, model);
     const codexResult = await codex.execute({
-     prompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
-     skills: profile?.skillIds ?? [], authorizedCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
+     prompt: [defaultAgent.systemPrompt, selectedProfile?.systemPrompt, selectedProfile?.environmentPolicy, workflowContext, "Conversation history:\n" + input.history.map(message => message.role.toUpperCase() + ": " + (message.content ?? "")).join("\n"), "Current user task:\n" + input.message].filter(Boolean).join("\n\n"),
+     skills: selectedProfile?.skillIds ?? [], authorizedCapabilities: agentCapabilities, environment: environment === "production" || environment === "staging" || environment === "test" ? environment : undefined,
      mcpRouting: incidentContext?.mcpRouting, signal: input.signal, onDelta: input.onDelta
     });
     return { content: codexResult.content, steps: codexResult.events, toolCalls: 0 };
    }
-   const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: profile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, profile?.systemPrompt, profile?.environmentPolicy].filter(Boolean).join("\n\n") };
+   const agent: AgentDefinition = { ...defaultAgent, id: agentId, name: selectedProfile?.name ?? agentId, systemPrompt: [defaultAgent.systemPrompt, selectedProfile?.systemPrompt, selectedProfile?.environmentPolicy].filter(Boolean).join("\n\n") };
    const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? profile?.modelId), tools);
    return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
