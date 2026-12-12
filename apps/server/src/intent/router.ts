@@ -7,9 +7,9 @@ export class IntentRouter {
    const value = (intent.context as Record<string, unknown>)[field];
    return value === undefined || value === null || value === "";
   }) ?? intent.missingFields;
-  if (missing.length) return { agentId: profile?.id ?? intent.suggestedAgent, mode: "human_confirmation", reason: "Required context is missing: " + missing.join(", ") };
+  if (missing.length) return { agentId: profile?.id ?? "assistant", mode: "human_confirmation", reason: "Required context is missing: " + missing.join(", ") };
   if (profile) return { agentId: profile.id, mode: profile.mode, reason: profile.environmentPolicy || "Executed with the explicitly selected Agent profile" };
-  if (intent.intent === "prod_incident") return { agentId: intent.suggestedAgent, mode: "read_only", reason: "Production diagnostics are restricted to read-only operations" };
+  if (intent.intent === "prod_incident") return { agentId: "assistant", mode: "read_only", reason: "Production diagnostics are restricted to read-only operations" };
   return { agentId: intent.suggestedAgent, mode: "automatic", reason: "No explicit Agent profile selected" };
  }
 }
