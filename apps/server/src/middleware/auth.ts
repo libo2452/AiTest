@@ -7,7 +7,7 @@ export function currentUserId(c:Context):string{
  return "local";
 }
 export async function requireConfiguredAuth(c:Context,next:Next){
- if(c.req.path.startsWith("/api/auth/"))return next();
+ if(c.req.path.startsWith("/api/auth/")||c.req.path==="/api/channels/feishu/events")return next();
  if(process.env.NODE_ENV==="production"&&process.env.REQUIRE_AUTH==="true"&&currentUserId(c)==="local")return c.json({error:"Authentication required"},401);
  await next();
 }
