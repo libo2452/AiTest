@@ -15,10 +15,10 @@ const example=`mcpServers:
       MYSQL_PASSWORD: "\${GDEALS_MYSQL_OSIT_PASSWORD}"
 `;
 async function api(path:string,init?:RequestInit){const r=await fetch("/api"+path,{...init,headers:{"Content-Type":"application/json",...init?.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error??String(r.status));return d;}
-export default function McpServersPage(){const[content,C]=useState(example),[statuses,S]=useState<Status[]>([]),[busy,B]=useState(false),[error,E]=useState(""),[notice,N]=useState(""),[tools,T]=useState<any[]>([]);
-const load=async()=>{B(true);E("");try{const d=await api("/mcp/config");C(d.content??"mcpServers: {}\n");S(d.status??[]);if(d.warning)E(d.warning);}catch(e){E(String(e));}finally{B(false);}};
+export default function McpServersPage(){const[content,C]=useState(example),[statuses,S]=useState<Status[]>([]),[busy,B]=useState(false),[error,E]=useState(""),[notice,N]=useState(""),[tools,T]=useState<any[]>([]),[authorization,Auth]=useState<any>({bindings:[],servers:[]});
+const load=async()=>{B(true);E("");try{const d=await api("/mcp/config");C(d.content??"mcpServers: {}\n");S(d.status??[]);if(d.warning)E(d.warning);Auth(await api("/mcp/authorization"));}catch(e){E(String(e));}finally{B(false);}};
 useEffect(()=>{void load();},[]);
-const save=async()=>{B(true);E("");N("");try{const d=await api("/mcp/config",{method:"PUT",body:JSON.stringify({content})});C(d.content??content);S(d.status??[]);N("YAML 已校验并保存，启用的 MCP Server 已尝试连接。");}catch(e){E(String(e));}finally{B(false);}};
+const save=async()=>{B(true);E("");N("");try{const d=await api("/mcp/config",{method:"PUT",body:JSON.stringify({content})});C(d.content??content);S(d.status??[]);Auth(await api("/mcp/authorization"));N("YAML 已校验并保存，启用的 MCP Server 已尝试连接。");}catch(e){E(String(e));}finally{B(false);}};
 const reconnect=async(id:string)=>{B(true);E("");try{await api("/mcp/servers/"+encodeURIComponent(id)+"/reconnect",{method:"POST"});const d=await api("/mcp/config");S(d.status??[]);const t=await api("/mcp/servers/"+encodeURIComponent(id)+"/tools");T(t.tools??[]);N("连接完成，已刷新工具列表。");}catch(e){E(String(e));}finally{B(false);}};
 return <div className="content-panel mcp-config-page"><div className="skills-toolbar"><div><h2>MCP YAML 配置</h2><p className="muted-text">MCP 只从 YAML 文件读取，不再保存到 SQLite。默认路径：config/mcp/servers.yaml；可通过 MCP_CONFIG_PATH 指定其他文件。</p></div><button className="secondary-button" disabled={busy} onClick={()=>void load()}><RefreshCw size={14}/> 重新加载</button></div>
 {error&&<div className="error-banner">{error}</div>}{notice&&<div className="model-result success">{notice}</div>}
