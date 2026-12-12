@@ -95,7 +95,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
    });
    return { result: { content: response.content, steps: response.events, toolCalls: 0 }, intent };
   }
-  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? selectedProfile?.modelId), tools);
+  const selectedRuntime = new AgentRuntime(new ConfigurableModelProvider(input.modelId ?? profile?.modelId), tools);
   const userContent = input.imageDataUrls?.length ? [{ type: "text" as const, text: input.message }, ...input.imageDataUrls.map(url => ({ type: "image_url" as const, image_url: { url, detail: "auto" as const } }))] : input.message;
   const result = input.signal && input.onDelta ? await selectedRuntime.runStream(defaultAgent, userContent, input.history, retrieval, input.signal, input.onDelta, input.onRuntimeEvent) : await selectedRuntime.run(defaultAgent, userContent, input.history, retrieval, input.onRuntimeEvent);
   return { result, intent };
@@ -164,7 +164,7 @@ chatRoutes.post("/chat", async c => {
  } catch (error) { const message = error instanceof Error ? error.message : "Agent execution failed"; runs.fail(run.id, message); events.add("run.failed", { error: message }, sessionId, run.id); return c.json({ sessionId, error: message }, 502); }
 });
 chatRoutes.post("/workflows/:id/runs", async c => {
- const body = await c.req.json().catch(() => ({})) as { message?: unknown; sessionId?: unknown; environment?: unknown; modelId?: unknown };
+ const body = await c.req.json().catch(() => ({})) as { message?: unknown; sessionId?: unknown; environment?: unknown; modelId?: unknown; agentId?: unknown };
  const message = typeof body.message === "string" ? body.message.trim() : "";
  if (!message || message.length > 20000) return c.json({ error: "测试消息不能为空且不能超过 20000 字符" }, 400);
  const environment: "test" | "staging" | "production" = ["test","staging","production"].includes(String(body.environment)) ? body.environment as "test" | "staging" | "production" : "test";
