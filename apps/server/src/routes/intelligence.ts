@@ -22,7 +22,7 @@ intelligenceRoutes.post("/intent/analyze", async c => {
   const intent = classifier.classify(message);
   const decision = router.route(intent);
   await ensureWorkflows();
-  const workflow = decision.workflowId ? workflows.get(decision.workflowId) : workflows.findByIntent(intent.intent);
+  const workflow = workflows.findByIntent(intent.intent);
   return c.json({ message, intent, decision: { ...decision, workflowId: workflow?.id }, workflow: workflow ?? null });
  } catch (error) { return c.json({ error: error instanceof Error ? error.message : "Intent analysis failed" }, 400); }
 });
