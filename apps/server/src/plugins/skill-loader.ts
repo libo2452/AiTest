@@ -48,7 +48,7 @@ export class SkillLoader{
  async writeAsset(id:string,filePath:string,content:string):Promise<void>{validateId(id);const root=resolve(this.root,id),path=filePath.replaceAll(String.fromCharCode(92),"/");if(!path||path.startsWith("/")||path.split("/").some(p=>!p||p==="."||p===".."))throw new Error("Invalid Skill file path");const target=resolve(root,path),allowed=[".md",".mdx",".txt",".json",".yaml",".yml",".toml",".xml",".html",".htm",".csv",".tsv",".log",".sh",".py",".js",".ts",".tsx",".jsx",".java",".sql",".properties",".ini",".conf",".css",".scss",".svg",".graphql",".proto",".env"];if(!target.startsWith(root+sep)||content.length>1024*1024||!allowed.includes(extname(path).toLowerCase()))throw new Error("Invalid path, unsupported file or file exceeds 1 MB");if(path==="SKILL.md")parseMetadata(content);await mkdir(dirname(target),{recursive:true});await writeFile(target,content,"utf8");}
  async delete(id:string):Promise<void>{validateId(id);const path=resolve(this.root,id);if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await rm(path,{recursive:true,force:false});}
  async save(id:string,content:string):Promise<SkillDocument>{validateId(id);if(content.length>100_000)throw new Error("Skill content exceeds 100 KB");parseMetadata(content);const path=resolve(this.root,id,"SKILL.md");if(!path.startsWith(resolve(this.root)+sep))throw new Error("Invalid skill path");await mkdir(resolve(this.root,id),{recursive:true});await writeFile(path,content,"utf8");return this.load(id);}
- async importZip(data:Uint8Array,conflict:"skip"|"overwrite"="skip"):Promise<SkillImportResult>{
+ async importZip(data:Uint8Array,conflict:"skip"|"overwrite"="skip",rootSkillId?:string):Promise<SkillImportResult>{
   if(data.byteLength===0||data.byteLength>5*1024*1024)throw new Error("ZIP must be between 1 byte and 5 MB");
   validateZipDirectory(data);const archive=unzipSync(data);const names=Object.keys(archive);if(names.length>500)throw new Error("ZIP contains more than 500 entries");
   const files=new Map<string,Uint8Array>();let total=0;
@@ -57,7 +57,7 @@ export class SkillLoader{
   for(const name of files.keys())if(name.endsWith("/SKILL.md")||name==="SKILL.md")skillDirs.add(dirname(name)==="."?"":dirname(name));
   if(skillDirs.size===0)throw new Error("ZIP must contain at least one <skill-directory>/SKILL.md");
   const normalized=new Map<string,string>();
-  for(const dir of skillDirs){const parts=dir.split("/").filter(Boolean);if(parts[0]==="skills")parts.shift();const id=validateId(parts.join("/"));if(!id)throw new Error("Each SKILL.md must be inside a named skill directory");normalized.set(dir,id);}
+  for(const dir of skillDirs){const parts=dir.split("/").filter(Boolean);if(parts[0]==="skills")parts.shift();const id=dir===""?validateId(rootSkillId??""):validateId(parts.join("/"));if(!id)throw new Error("A root-level SKILL.md requires an explicit Skill id");normalized.set(dir,id);}
   const importFiles:Array<{path:string;bytes:Uint8Array;id:string}>=[];
   for(const [name,bytes] of files){let matched:string|undefined;for(const dir of skillDirs){const prefix=dir?dir+"/":"";if(name.startsWith(prefix)&&name!==dir+"/"&&(!matched||dir.length>matched.length))matched=dir;}
    if(matched===undefined)throw new Error("ZIP contains files outside Skill directories");
