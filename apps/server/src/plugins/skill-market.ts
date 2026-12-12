@@ -81,10 +81,24 @@ export class SkillHubClient {
     continue;
    }
    if (!response.ok) throw new Error("SkillHub download failed (" + response.status + ")");
+   const limit = 5 * 1024 * 1024;
    const declared = Number(response.headers.get("content-length") ?? 0);
-   if (declared > 5 * 1024 * 1024) throw new Error("Skill package exceeds the 5 MB download limit");
-   const bytes = new Uint8Array(await response.arrayBuffer());
-   if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) throw new Error("Skill package is empty or exceeds the 5 MB download limit");
+   if (declared > limit) throw new Error("Skill package exceeds the 5 MB download limit");
+   const reader = response.body?.getReader();
+   if (!reader) throw new Error("SkillHub returned an empty download");
+   const chunks: Uint8Array[] = [];
+   let total = 0;
+   while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > limit) { await reader.cancel(); throw new Error("Skill package exceeds the 5 MB download limit"); }
+    chunks.push(part.value);
+   }
+   if (total === 0) throw new Error("SkillHub returned an empty download");
+   const bytes = new Uint8Array(total);
+   let offset = 0;
+   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
    return bytes;
   }
   throw new Error("SkillHub download redirected too many times");
