@@ -1,9 +1,12 @@
 import {Hono} from "hono";
 import {fileURLToPath} from "node:url";
 import {SkillLoader} from "../plugins/skill-loader.js";
-const loader=new SkillLoader(fileURLToPath(new URL("../../../../skills/",import.meta.url)));
+const loader=new SkillLoader(fileURLToPath(new URL("../../../../skills/",import.meta.url)));const skillHub=new SkillHubClient();
 export const skillRoutes=new Hono();
 skillRoutes.get("/skills",async c=>{try{return c.json({skills:await loader.listDetailed()});}catch(e){return c.json({error:e instanceof Error?e.message:"Skill listing failed"},500);}});
+skillRoutes.get("/skills/market/search",async c=>{try{const result=await skillHub.search({keyword:c.req.query("keyword"),category:c.req.query("category"),sortBy:c.req.query("sortBy"),page:Number(c.req.query("page")??1),pageSize:Number(c.req.query("pageSize")??20)});return c.json(result);}catch(e){return c.json({error:e instanceof Error?e.message:"SkillHub search failed"},502);}});
+skillRoutes.get("/skills/market/:slug",async c=>{try{return c.json({skill:await skillHub.detail(c.req.param("slug"))});}catch(e){return c.json({error:e instanceof Error?e.message:"SkillHub detail failed"},502);}});
+skillRoutes.post("/skills/market/:slug/install",async c=>{try{const body=await c.req.json().catch(()=>({})) as {version?:string;conflict?:string};const slug=c.req.param("slug");const archive=await skillHub.download(slug,body.version);const result=await loader.importZip(archive,body.conflict==="overwrite"?"overwrite":"skip",slug);return c.json({slug,result},201);}catch(e){return c.json({error:e instanceof Error?e.message:"SkillHub install failed"},400);}});
 skillRoutes.get("/skills/files",async c=>{try{const id=c.req.query("skillId");if(!id)return c.json({error:"skillId is required"},400);return c.json({files:await loader.listFiles(id)});}catch(e){return c.json({error:e instanceof Error?e.message:"Skill file listing failed"},400);}});
 skillRoutes.get("/skills/file",async c=>{try{const id=c.req.query("skillId"),path=c.req.query("path");if(!id||!path)return c.json({error:"skillId and path are required"},400);return c.json({file:await loader.readAsset(id,path)});}catch(e){return c.json({error:e instanceof Error?e.message:"Skill file read failed"},400);}});
 skillRoutes.put("/skills/file",async c=>{try{const b=await c.req.json() as {skillId?:string;path?:string;content?:string};if(!b.skillId||!b.path||typeof b.content!=="string")return c.json({error:"skillId, path and content are required"},400);await loader.writeAsset(b.skillId,b.path,b.content);return c.json({ok:true});}catch(e){return c.json({error:e instanceof Error?e.message:"Skill file save failed"},400);}});
