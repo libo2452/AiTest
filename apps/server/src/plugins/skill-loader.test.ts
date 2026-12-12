@@ -32,3 +32,15 @@ test("lists and edits individual text assets while rejecting traversal",async()=
   await assert.rejects(()=>loader.readAsset("team/oncall","../outside.txt"),/Invalid Skill file path/);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("imports a SkillHub package with SKILL.md at the ZIP root into its slug directory",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"aether-skillhub-"));
+ try{
+  const loader=new SkillLoader(root);
+  const zip=zipSync({"SKILL.md":strToU8("---\nname: market-skill\ndescription: Downloaded from SkillHub\n---\n# Market skill"),"references/guide.md":strToU8("guide")});
+  const result=await loader.importZip(zip,"skip","market-skill");
+  assert.deepEqual(result.created,["market-skill"]);
+  assert.equal((await loader.load("market-skill")).name,"market-skill");
+  assert.equal((await loader.readAsset("market-skill","references/guide.md")).content,"guide");
+ }finally{await rm(root,{recursive:true,force:true});}
+});
