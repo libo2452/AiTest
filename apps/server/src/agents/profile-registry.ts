@@ -3,7 +3,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 import { db, now } from "../storage/database.js";
 const channelSchema=z.object({type:z.enum(["model","codex"])}).default({type:"model"});
-const profileSchema=z.object({id:z.string().regex(/^[a-z0-9][a-z0-9-]*$/i),name:z.string().min(1).max(100),intents:z.array(z.string().min(1)).default([]),workflowId:z.string().optional(),mode:z.enum(["automatic","read_only","human_confirmation"]),requiredContext:z.array(z.string()).default([]),skillIds:z.array(z.string()).default([]),allowedCapabilities:z.array(z.string()).default([]),systemPrompt:z.string().max(20000).default(""),environmentPolicy:z.string().max(5000).default(""),channel:channelSchema,modelId:z.string().min(2).max(64).optional()});
+const profileSchema=z.object({id:z.string().regex(/^[a-z0-9][a-z0-9-]*$/i),name:z.string().min(1).max(100),workflowId:z.string().optional(),mode:z.enum(["automatic","read_only","human_confirmation"]),requiredContext:z.array(z.string()).default([]),skillIds:z.array(z.string()).default([]),allowedCapabilities:z.array(z.string()).default([]),systemPrompt:z.string().max(20000).default(""),environmentPolicy:z.string().max(5000).default(""),channel:channelSchema,modelId:z.string().min(2).max(64).optional()});
 const documentSchema=z.object({profiles:z.array(profileSchema)});
 export type AgentProfile=z.infer<typeof profileSchema>;
 export class AgentProfileRegistry{
