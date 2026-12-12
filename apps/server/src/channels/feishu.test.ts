@@ -1,0 +1,6 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { decryptFeishuEvent, verifyFeishuSignature } from "./feishu.js";
+test("verifies Feishu callback signatures against the raw body",()=>{const raw=Buffer.from('{"header":{"event_type":"im.message.receive_v1"}}');const timestamp="1700000000",nonce="nonce",key="encrypt-key";const signature=createHash("sha256").update(Buffer.concat([Buffer.from(timestamp+nonce+key),raw])).digest("hex");assert.equal(verifyFeishuSignature(raw,timestamp,nonce,key,signature),true);assert.equal(verifyFeishuSignature(raw,timestamp,nonce,key,"0".repeat(64)),false);});
+test("decrypts AES-256-CBC Feishu callback payloads",()=>{const encryptKey="feishu-encrypt-key";const key=createHash("sha256").update(encryptKey).digest();const iv=randomBytes(16);const cipher=createCipheriv("aes-256-cbc",key,iv);const clear=Buffer.from(JSON.stringify({type:"url_verification",challenge:"challenge-123"}));const encrypted=Buffer.concat([iv,cipher.update(clear),cipher.final()]).toString("base64");assert.deepEqual(decryptFeishuEvent(encrypted,encryptKey),{type:"url_verification",challenge:"challenge-123"});});
