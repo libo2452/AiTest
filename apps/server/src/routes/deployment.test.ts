@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildDeploymentPayload } from "./deployment.js";
+import { buildDeploymentPayload, mapColumbusWorkflowStatus } from "./deployment.js";
 const service:any={id:"order-service",name:"订单服务",psaId:"PSA_ORDER",repositoryUrl:"https://git.example.com/order.git",repositorySubdirectory:"services/order",environments:{SIT:{pipelineId:"PIPE_SIT",branch:"feature/test"},PROD:{pipelineId:"PIPE_PROD",branch:"main"}},enabled:true};
 test("deployment payload resolves PSA, repository subdirectory and arbitrary environment binding",()=>{const payload=buildDeploymentPayload({service,type:"bug",sourceId:"BUG-123",environment:"SIT",branch:"feature/test",commitSha:"abc123",idempotencyKey:"idem-12345678"});assert.equal(payload.pipelineId,"PIPE_SIT");assert.equal(payload.psaId,"PSA_ORDER");assert.equal(payload.sourceType,"bug");assert.equal(payload.branch,"feature/test");assert.equal(payload.repositorySubdirectory,"services/order");assert.equal(payload.commitSha,"abc123");});
 test("deployment payload keeps custom production pipeline independent from SIT",()=>{const payload=buildDeploymentPayload({service,type:"requirement",sourceId:"REQ-9",environment:"PROD",branch:"main",idempotencyKey:"idem-12345678"});assert.equal(payload.pipelineId,"PIPE_PROD");assert.equal(payload.environment,"PROD");});
+
+test("Columbus workflow status maps successful execution to completed",()=>{assert.equal(mapColumbusWorkflowStatus({success:true,fail:false,data:{workflowStatus:3,stageStatusList:[{stageStatus:"SUCCESS",taskStatusList:[{taskStatus:"SUCCESS"}]}]}}),"completed");});
+test("Columbus workflow status maps failed stages to failed even when API request succeeded",()=>{assert.equal(mapColumbusWorkflowStatus({success:true,fail:false,data:{stageStatusList:[{stageStatus:"FAILED",taskStatusList:[{taskStatus:"FAILED"}]}]}}),"failed");});
+test("Columbus workflow status remains running without a terminal result",()=>{assert.equal(mapColumbusWorkflowStatus({success:false,fail:false,data:{stageStatusList:[{stageStatus:"RUNNING",taskStatusList:[{taskStatus:"RUNNING"}]}]}}),"running");});
