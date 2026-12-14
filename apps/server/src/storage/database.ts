@@ -37,3 +37,5 @@ ensureColumn("tasks","pause_requested","INTEGER NOT NULL DEFAULT 0");ensureColum
 db.prepare("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(1,?)").run(new Date().toISOString());export const now=()=>new Date().toISOString();export const id=()=>crypto.randomUUID();
 
 db.exec(`CREATE TABLE IF NOT EXISTS deployment_services(id TEXT PRIMARY KEY,definition TEXT NOT NULL,updated_at TEXT NOT NULL,deleted INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS deployment_runs(id TEXT PRIMARY KEY,idempotency_key TEXT NOT NULL UNIQUE,service_id TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,environment TEXT NOT NULL,branch TEXT NOT NULL,pipeline_id TEXT NOT NULL,status TEXT NOT NULL,external_run_id TEXT,request_json TEXT NOT NULL,response_json TEXT,error TEXT,approval_reason TEXT,approved_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_deployment_runs_created ON deployment_runs(created_at DESC); CREATE INDEX IF NOT EXISTS idx_deployment_runs_service ON deployment_runs(service_id,created_at DESC);`);
+
+ensureColumn("deployment_services","deleted","INTEGER NOT NULL DEFAULT 0");
