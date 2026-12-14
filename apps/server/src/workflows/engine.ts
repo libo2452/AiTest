@@ -28,7 +28,7 @@ export class WorkflowEngine {
     if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     const reason = error instanceof Error ? error.message : "Workflow step failed"; steps.push({ stepId: step.id, type: step.type, status: "failed", error: reason }); outputs[step.id] = { error: reason };
     options.onEvent?.({ type: "workflow.step.failed", workflowId: definition.id, stepId: step.id, status: "failed", durationMs: Date.now() - startedAt, error: reason });
-    if (step.onError !== "continue") return { workflowId: definition.id, status: "failed", steps, outputs };
+    if (step.type === "deployment" || step.onError !== "continue") return { workflowId: definition.id, status: "failed", steps, outputs };
    }
   }
   const failed = steps.some(step => step.status === "failed");
