@@ -83,7 +83,7 @@ export async function executeWorkflowDeployment(input:{planFrom:string;outputs:R
  const source=input.outputs[input.planFrom] as any;
  const raw=typeof source==="string"?source:typeof source?.content==="string"?source.content:typeof source?.output==="string"?source.output:"";
  let plan:any;
- try{const match=String(raw).match(/\`\`\`(?:json)?\\s*([\\s\\S]*?)\`\`\`/i);plan=JSON.parse(match?.[1]??raw);}catch{throw Error("部署计划解析失败：上游 Agent 必须输出 JSON，包含 deployments 数组");}
+ try{const normalized=String(raw).trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");plan=JSON.parse(normalized);}catch{throw Error("部署计划解析失败：上游 Agent 必须输出 JSON，包含 deployments 数组");}
  const targets=Array.isArray(plan)?plan:plan?.deployments;
  if(!Array.isArray(targets)||!targets.length)throw Error("部署计划缺少非空 deployments 数组");
  if(targets.length>20)throw Error("单个 Workflow 最多允许部署 20 个服务环境");
