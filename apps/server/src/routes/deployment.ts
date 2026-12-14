@@ -36,7 +36,7 @@ function safePath(path:string,values:Record<string,string>){return path.replace(
 export function buildDeploymentPayload(input:{service:DeploymentService;type:"bug"|"requirement";sourceId:string;environment:Environment;branch:string;commitSha?:string;idempotencyKey:string}){
  return {idempotencyKey:input.idempotencyKey,sourceType:input.type,sourceId:input.sourceId,serviceId:input.service.id,serviceName:input.service.name,psaId:input.service.psaId,repositoryUrl:input.service.repositoryUrl,repositorySubdirectory:input.service.repositorySubdirectory,branch:input.branch,commitSha:input.commitSha??null,environment:input.environment,pipelineId:input.service.environments[input.environment]?.pipelineId};
 }
-export function mapColumbusWorkflowStatus(data:any):"completed"|"failed"|"running"{const stages=(data?.data?.stageStatusList??[]).map((stage:any)=>String(stage.stageStatus??"").toUpperCase());const tasks=(data?.data?.stageStatusList??[]).flatMap((stage:any)=>stage.taskStatusList??[]).map((task:any)=>String(task.taskStatus??"").toUpperCase());if(data?.fail===true||stages.includes("FAILED")||tasks.includes("FAILED"))return"failed";if(data?.success===true||((stages.length>0||tasks.length>0)&&[...stages,...tasks].every((status:string)=>status==="SUCCESS")))return"completed";return"running";}
+export function mapColumbusWorkflowStatus(data:any):"completed"|"failed"|"running"{const stages=(data?.data?.stageStatusList??[]).map((stage:any)=>String(stage.stageStatus??"").toUpperCase());const tasks=(data?.data?.stageStatusList??[]).flatMap((stage:any)=>stage.taskStatusList??[]).map((task:any)=>String(task.taskStatus??"").toUpperCase());if(data?.fail===true||stages.includes("FAILED")||tasks.includes("FAILED"))return"failed";const workflow=String(data?.data?.workflowStatus??"").toUpperCase();if(["SUCCESS","SUCCEEDED","COMPLETED","FINISHED"].includes(workflow)||((stages.length>0||tasks.length>0)&&[...stages,...tasks].every((status:string)=>["SUCCESS","SUCCEEDED","COMPLETED"].includes(status))))return"completed";return"running";}
 async function triggerRun(run:any, config:RestConfig){
  const payload=JSON.parse(run.request_json) as Record<string,unknown>;
  const pipelineId=String(payload.pipelineId??"");
@@ -96,7 +96,7 @@ export async function executeWorkflowDeployment(input:{planFrom:string;outputs:R
   if(!service||!service.enabled)throw Error("部署服务不存在或已停用："+parsed.data.serviceId);
   const binding=service.environments[parsed.data.environment];
   if(!binding||binding.enabled===false||!binding.pipelineId||!binding.branch)throw Error("服务 "+service.name+" 的环境 "+parsed.data.environment+" 未绑定可用流水线/分支");
-  if(/prod/i.test(parsed.data.environment))throw Error("部署目标 "+service.name+"/"+parsed.data.environment+" 需要人工审批；Workflow 已暂停在部署节点，不能自动跳过生产审批");
+  if(/prod/i.test(parsed.data.environment))throw Error("部署目标 "+service.name+"/"+parsed.data.environment+" 需要人工审批；Workflow 在部署节点停止，不能自动跳过生产审批");
   const key="workflow-"+id(),runId=id(),ts=now();
   const payload=buildDeploymentPayload({service,type:parsed.data.type,sourceId:parsed.data.sourceId,environment:parsed.data.environment,branch:binding.branch,commitSha:parsed.data.commitSha,idempotencyKey:key});
   db.prepare("INSERT INTO deployment_runs(id,idempotency_key,service_id,source_type,source_id,environment,branch,pipeline_id,status,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(runId,key,service.id,parsed.data.type,parsed.data.sourceId,parsed.data.environment,binding.branch,binding.pipelineId,"planned",JSON.stringify(payload),ts,ts);
