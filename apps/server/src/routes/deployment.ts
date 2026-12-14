@@ -77,3 +77,53 @@ deploymentRoutes.post("/deployments/runs/:id/approval",async c=>{const body=z.ob
 deploymentRoutes.get("/deployments/runs/:id",c=>{const run=db.prepare("SELECT * FROM deployment_runs WHERE id=?").get(c.req.param("id")) as any;if(!run)return c.json({error:"部署任务不存在"},404);return c.json({run:{...run,request:JSON.parse(run.request_json),response:run.response_json?JSON.parse(run.response_json):null}});});
 
 deploymentRoutes.post("/deployments/runs/:id/refresh",async c=>{const run=db.prepare("SELECT * FROM deployment_runs WHERE id=?").get(c.req.param("id")) as any;if(!run)return c.json({error:"部署任务不存在"},404);if(!run.external_run_id)return c.json({error:"企业流水线尚未返回外部任务 ID"},409);let config:RestConfig;try{config=runtimeConfig();}catch(e){return c.json({error:e instanceof Error?e.message:"部署环境配置缺失"},400);}try{const path=safePath(config.statusPath,{runId:String(run.external_run_id),pipelineId:String(run.pipeline_id)});const headers:Record<string,string>={[config.authHeader]:config.authPrefix+config.token};if(config.adapter==="columbus"&&config.appKey)headers["o-AppKey"]=config.appKey;const response=await fetch(new URL(path,config.baseUrl),{method:"GET",redirect:"manual",headers,signal:AbortSignal.timeout(15_000)});const raw=await response.text();let data:any;try{data=raw?JSON.parse(raw):{};}catch{data={raw:raw.slice(0,4000)};}if(response.status>=300&&response.status<400)throw Error("部署 API 不允许重定向");if(!response.ok)throw Error("部署状态 API 返回 "+response.status+": "+String(data.message??data.error??raw).slice(0,1000));const external=String(data.status??data.state??data.data?.status??data.data?.state??data.data?.workflowStatus??"").toLowerCase();const columbusStatus=config.adapter==="columbus"?mapColumbusWorkflowStatus(data):undefined;const mapped=columbusStatus==="failed"||["failed","error","cancelled","canceled"].includes(external)?"failed":columbusStatus==="completed"||["success","succeeded","completed","finished"].includes(external)?"completed":run.status==="submitted"?"running":run.status;db.prepare("UPDATE deployment_runs SET status=?,response_json=?,error=?,updated_at=? WHERE id=?").run(mapped,JSON.stringify(data).slice(0,10000),mapped==="failed"?String(data.message??data.error??"企业流水线执行失败").slice(0,2000):null,now(),run.id);return c.json({runId:run.id,status:mapped,externalStatus:external,response:data});}catch(e){return c.json({error:e instanceof Error?e.message:"查询流水线状态失败"},502);}});
+
+
+export async function executeWorkflowDeployment(input:{planFrom:string;outputs:Record<string,unknown>;timeoutMs?:number;signal?:AbortSignal;onEvent?:(event:Record<string,unknown>)=>void}){
+ const source=input.outputs[input.planFrom] as any;
+ const raw=typeof source==="string"?source:typeof source?.content==="string"?source.content:typeof source?.output==="string"?source.output:"";
+ let plan:any;
+ try{const match=String(raw).match(/\`\`\`(?:json)?\\s*([\\s\\S]*?)\`\`\`/i);plan=JSON.parse(match?.[1]??raw);}catch{throw Error("部署计划解析失败：上游 Agent 必须输出 JSON，包含 deployments 数组");}
+ const targets=Array.isArray(plan)?plan:plan?.deployments;
+ if(!Array.isArray(targets)||!targets.length)throw Error("部署计划缺少非空 deployments 数组");
+ if(targets.length>20)throw Error("单个 Workflow 最多允许部署 20 个服务环境");
+ const results:any[]=[];
+ for(const [index,target] of targets.entries()){
+  if(input.signal?.aborted)throw new DOMException("Workflow execution stopped","AbortError");
+  const parsed=planSchema.safeParse(target);
+  if(!parsed.success)throw Error("第 "+(index+1)+" 个部署目标无效："+parsed.error.issues.map(x=>x.message).join("；"));
+  const service=getService(parsed.data.serviceId);
+  if(!service||!service.enabled)throw Error("部署服务不存在或已停用："+parsed.data.serviceId);
+  const binding=service.environments[parsed.data.environment];
+  if(!binding||binding.enabled===false||!binding.pipelineId||!binding.branch)throw Error("服务 "+service.name+" 的环境 "+parsed.data.environment+" 未绑定可用流水线/分支");
+  if(/prod/i.test(parsed.data.environment))throw Error("部署目标 "+service.name+"/"+parsed.data.environment+" 需要人工审批；Workflow 已暂停在部署节点，不能自动跳过生产审批");
+  const key="workflow-"+id(),runId=id(),ts=now();
+  const payload=buildDeploymentPayload({service,type:parsed.data.type,sourceId:parsed.data.sourceId,environment:parsed.data.environment,branch:binding.branch,commitSha:parsed.data.commitSha,idempotencyKey:key});
+  db.prepare("INSERT INTO deployment_runs(id,idempotency_key,service_id,source_type,source_id,environment,branch,pipeline_id,status,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(runId,key,service.id,parsed.data.type,parsed.data.sourceId,parsed.data.environment,binding.branch,binding.pipelineId,"planned",JSON.stringify(payload),ts,ts);
+  const submitted=await executeRun(runId);
+  input.onEvent?.({type:"deployment.submitted",runId,externalRunId:submitted.external_run_id,serviceId:service.id,serviceName:service.name,environment:parsed.data.environment,pipelineId:binding.pipelineId});
+  const deadline=Date.now()+(input.timeoutMs??1800000);
+  let status="running",lastResponse:any=null;
+  while(Date.now()<deadline){
+   if(input.signal?.aborted)throw new DOMException("Workflow execution stopped","AbortError");
+   const current=db.prepare("SELECT * FROM deployment_runs WHERE id=?").get(runId) as any;
+   if(current?.status==="failed")throw Error("部署触发失败："+String(current.error??"未知错误"));
+   const config=runtimeConfig();
+   const path=safePath(config.statusPath,{runId:String(current.external_run_id)});
+   const headers:Record<string,string>={[config.authHeader]:config.authPrefix+config.token,"o-AppKey":config.appKey};
+   const response=await fetch(new URL(path,config.baseUrl),{method:"GET",redirect:"manual",headers,signal:AbortSignal.timeout(15000)});
+   const rawBody=await response.text();let data:any;try{data=rawBody?JSON.parse(rawBody):{};}catch{throw Error("Columbus 状态接口返回非 JSON");}
+   if(response.status>=300&&response.status<400)throw Error("部署状态 API 不允许重定向");
+   if(!response.ok||data.success!==true)throw Error("Columbus 状态查询失败："+String(data.msg??data.message??response.status));
+   lastResponse=data;status=mapColumbusWorkflowStatus(data);
+   db.prepare("UPDATE deployment_runs SET status=?,response_json=?,error=?,updated_at=? WHERE id=?").run(status,JSON.stringify(data).slice(0,10000),status==="failed"?"Columbus 流水线执行失败":null,now(),runId);
+   input.onEvent?.({type:"deployment.status",runId,externalRunId:current.external_run_id,status,workflowStatus:data.data?.workflowStatus});
+   if(status==="completed")break;
+   if(status==="failed")throw Error("部署失败："+String(data.msg??data.message??"请查看 Columbus 阶段/任务状态"));
+   await new Promise<void>((resolve,reject)=>{const timer=setTimeout(resolve,10000);input.signal?.addEventListener("abort",()=>{clearTimeout(timer);reject(new DOMException("Workflow execution stopped","AbortError"));},{once:true});});
+  }
+  if(status!=="completed")throw Error("部署等待超时，流水线仍未结束；部署记录已保留，可在部署历史中继续刷新");
+  results.push({runId,externalRunId:submitted.external_run_id,serviceId:service.id,serviceName:service.name,environment:parsed.data.environment,status,response:lastResponse});
+ }
+ return {status:"completed",deployments:results};
+}
