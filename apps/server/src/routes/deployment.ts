@@ -27,7 +27,7 @@ const serviceSchema=z.object({
   repositorySubdirectory:z.string().trim().max(500).default("").refine(value=>!value.startsWith("/")&&!value.split(/[\\/]+/).includes(".."),"Git 仓库子目录必须是仓库内的相对路径"),
   environments:z.record(environmentSchema,z.object({pipelineId:z.string().trim().min(1).max(200),branch:z.string().trim().min(1).max(200),enabled:z.boolean().optional()})).default({}),
   enabled:z.boolean().default(true)
-});
+}).refine(value=>Object.keys(value.environments).length>0,{message:"至少配置一个部署环境",path:["environments"]});
 function publicConfig(){try{const c=runtimeConfig();return{configured:true,adapter:c.adapter,baseUrl:c.baseUrl,triggerPath:c.triggerPath,statusPath:c.statusPath,appKey:c.appKey,tokenConfigured:true,tokenSource:"OPPO_AGENT_GATEWAY_API_KEY",baseUrlSource:"AGENT_GATEWAY"};}catch(e){return{configured:false,adapter:"columbus",baseUrl:process.env.AGENT_GATEWAY??"",triggerPath:"/columbus/api/pipeline/execute/whole",statusPath:"/columbus/api/pipeline/workflow/exec/stageRunningStatus?workflowId={runId}",appKey:"ai-agent",tokenConfigured:Boolean(process.env.OPPO_AGENT_GATEWAY_API_KEY),error:e instanceof Error?e.message:"部署环境配置缺失",tokenSource:"OPPO_AGENT_GATEWAY_API_KEY",baseUrlSource:"AGENT_GATEWAY"};}}
 function serviceRow(row:any):DeploymentService{return JSON.parse(row.definition) as DeploymentService;}
 function listServices(){return (db.prepare("SELECT definition FROM deployment_services WHERE deleted=0 ORDER BY name").all() as any[]).map(x=>JSON.parse(x.definition) as DeploymentService);}
