@@ -144,8 +144,10 @@ export async function executeRoutedMessage(input: { userId: string; message: str
    return input.signal && input.onDelta ? selectedRuntime.runStream(agent, input.message, input.history, workflowContext, input.signal, input.onDelta, input.onRuntimeEvent) : selectedRuntime.run(agent, input.message, input.history, workflowContext, input.onRuntimeEvent);
   }
  });
- const result = execution.finalOutput as RunResult | undefined;
+ let result = execution.finalOutput as RunResult | undefined;
  if (!result) throw new Error("Workflow did not produce a final agent response: " + execution.status);
+ const deploymentOutputs = definition.steps.filter(step => step.type === "deployment").map(step => execution.outputs[step.id]).filter(Boolean);
+ if (deploymentOutputs.length) result = { ...result, content: result.content + "\n\n### 部署结果\n" + deploymentOutputs.flatMap((item:any) => (item.deployments ?? []).map((deployment:any) => "- " + deployment.serviceName + " / " + deployment.environment + "：部署成功（流水线 " + deployment.externalRunId + "）")).join("\n") };
  input.onWorkflowEvent?.({ type: "workflow.completed", workflowId: definition.id, status: execution.status, steps: execution.steps });
  return { result, intent, workflowId: definition.id, workflowStatus: execution.status };
 }
