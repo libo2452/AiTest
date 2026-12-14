@@ -23,6 +23,7 @@ import { PluginRegistry } from "../plugins/registry.js";
 import { SkillLoader } from "../plugins/skill-loader.js";
 import { WorkflowEngine } from "../workflows/engine.js";
 import { workflowRegistry } from "../workflows/registry.js";
+import { executeWorkflowDeployment } from "./deployment.js";
 import { ensureWorkflowDefinitions } from "./workflows.js";
 import { getMcpManager } from "./mcp.js";
 import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
@@ -118,6 +119,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  const execution = await workflowEngine.execute(definition, input.message, {
   plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode, authorizedCapabilities, capabilityCeiling }, signal: input.signal,
   onEvent: event => input.onWorkflowEvent?.(event),
+  deploymentExecutor: async (step, values) => executeWorkflowDeployment({ planFrom: step.planFrom!, outputs: values.outputs, timeoutMs: step.timeoutMs, signal: values.signal, onEvent: event => input.onWorkflowEvent?.({ ...event, workflowId: definition.id, stepId: step.id }) }),
   async agentExecutor(agentId, values) {
    const selectedProfile = profileRegistry.get(agentId) ?? profile;
    const agentSkills = selectedProfile ? await Promise.all(selectedProfile.skillIds.map(skillId => skillLoader.load(skillId))) : [];
