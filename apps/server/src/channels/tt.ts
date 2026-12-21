@@ -5,6 +5,7 @@ import { db, now } from "../storage/database.js";
 import { sessions } from "../storage/repositories.js";
 import { chatRoutes } from "../routes/chat.js";
 import { extractDocumentText } from "../files/document-parser.js";
+import { recordChannelDiagnostic } from "./diagnostics.js";
 
 type TTConfig = { mtpHost:string; robotAppId:string; robotId:string; robotAppSecret:string; allowedUsers:string[]; replyMode?:"auto"|"quote"; reactionExpr?:string; deviceName?:string; clientVersion?:string };
 type MediaRef = { fileId:string; name:string };
@@ -22,7 +23,7 @@ export function ttSignature(c:Pick<TTConfig,"robotId"|"robotAppSecret">,nonce:st
 function nonce(){return String(randomInt(100000,1000000));}
 function authFields(c:TTConfig){const n=nonce(),time=String(Date.now());return {no:c.robotAppId,pub:c.robotId,nonce:n,time,pubtoken:ttSignature(c,n,time)};}
 function wsUrl(c:TTConfig){const n=nonce(),time=String(Date.now()),url=new URL("/oppo-robot/ws/robot","wss://"+c.mtpHost);url.searchParams.set("robotId",c.robotId);url.searchParams.set("nonce",n);url.searchParams.set("time",time);url.searchParams.set("token",ttSignature(c,n,time));url.searchParams.set("deviceName",c.deviceName??"Aether-Agent");url.searchParams.set("clientVersion",c.clientVersion??"1.0.0");return url.toString();}
-function log(event:string,extra:Record<string,unknown>={}){lastEvent=event;lastEventAt=now();if(typeof extra.error==="string")lastError=extra.error;console.info("[TT]",JSON.stringify({event,at:lastEvent,...extra}));}
+function log(event:string,extra:Record<string,unknown>={}){lastEvent=event;lastEventAt=now();if(typeof extra.error==="string")lastError=extra.error;const level=/error|failed|timeout|close/i.test(event)?"error":/scheduled|reconnect/i.test(event)?"warning":"info";recordChannelDiagnostic("tt",event,level,typeof extra.error==="string"?extra.error:typeof extra.message==="string"?extra.message:undefined,extra);console.info("[TT]",JSON.stringify({event,at:lastEvent,...extra}));}
 function flatNodes(value:any):any[]{if(!Array.isArray(value))return [];return value.flatMap(x=>Array.isArray(x)?flatNodes(x):[x]);}
 export function parseInbound(packet:any):TTInbound|null{
  const root=packet?.data??packet,event=root?.event,header=root?.header,sender=event?.sender,message=event?.message;
