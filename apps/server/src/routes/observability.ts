@@ -6,7 +6,7 @@ export const observabilityRoutes=new Hono();
 observabilityRoutes.get("/events",c=>c.json({events:events.list(c.req.query("sessionId"),currentUserId(c))}));
 observabilityRoutes.get("/overview",c=>{
  const userId=currentUserId(c),since=new Date(Date.now()-24*60*60*1000).toISOString();
- const count=(sql:string,...params:unknown[])=>Number((db.prepare(sql).get(...params) as {count:number}).count??0);
+ const count=(sql:string,...params:any[])=>Number((db.prepare(sql).get(...params) as {count:number}).count??0);
  const grouped=(sql:string,...params:unknown[])=>db.prepare(sql).all(...params) as Array<{status:string;count:number}>;
  const metrics={
   sessions:count("SELECT COUNT(*) AS count FROM sessions WHERE user_id IS ?",userId),
