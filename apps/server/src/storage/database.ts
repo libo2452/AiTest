@@ -53,3 +53,5 @@ ensureColumn("workflow_jobs","checkpoint_json","TEXT NOT NULL DEFAULT '{}'");
 ensureColumn("mcp_audit_logs","result_json","TEXT");
 
 db.exec("CREATE TABLE IF NOT EXISTS vector_rebuild_jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',stage TEXT NOT NULL DEFAULT 'queued',processed INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,result_json TEXT,error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,started_at TEXT,finished_at TEXT); CREATE INDEX IF NOT EXISTS idx_vector_rebuild_jobs_user ON vector_rebuild_jobs(user_id,created_at DESC); CREATE INDEX IF NOT EXISTS idx_vector_rebuild_jobs_status ON vector_rebuild_jobs(status,created_at);");
+
+db.exec("CREATE TABLE IF NOT EXISTS webhook_audit_logs(id TEXT PRIMARY KEY,status TEXT NOT NULL,external_user_id TEXT,external_chat_id TEXT,error TEXT,created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_webhook_audit_created ON webhook_audit_logs(created_at DESC);");
