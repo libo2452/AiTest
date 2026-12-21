@@ -14,6 +14,7 @@ import { calculatorTool } from "../tools/calculator.js";
 import { ConfigurableModelProvider } from "../providers/configurable-model.js";
 import { modelRegistry } from "../config/models.js";
 import { events, messages, runs, sessions } from "../storage/repositories.js";
+import { db } from "../storage/database.js";
 import { currentUserId } from "../middleware/auth.js";
 import { normalizeMessage } from "../intent/normalizer.js";
 import { intentClassifier as classifier, type IntentClassifier } from "../intent/classifier.js";
