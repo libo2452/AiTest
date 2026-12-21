@@ -58,7 +58,7 @@ async function ensureRuntimeConfig() {
  await runtimeConfigLoad;
 }
 interface RoutedExecution { result: RunResult; intent: ReturnType<IntentClassifier["classify"]>; workflowId?: string; workflowStatus?: string; }
-export async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; imageDataUrls?: string[]; agentId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; }): Promise<RoutedExecution> {
+export async function executeRoutedMessage(input: { userId: string; message: string; history: ChatMessage[]; sessionId?: string; onRuntimeEvent?: (event: RuntimeEvent) => void; onWorkflowEvent?: (event: object) => void; signal?: AbortSignal; onDelta?: (content: string) => void; modelId?: string; imageDataUrls?: string[]; agentId?: string; workflowId?: string; environment?: "test" | "staging" | "production" | "unknown"; workflowResume?: { completedStepIds: string[]; outputs: Record<string, unknown> }; }): Promise<RoutedExecution> {
  let retrieval = "";
  const memoryContent = explicitMemoryContent(input.message);
  if (memoryContent) {
@@ -118,7 +118,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  const registeredMcpTools = registerMcpPlugins(pluginRegistry, mcpManager);
  input.onWorkflowEvent?.({ type: "mcp.tools.registered", count: registeredMcpTools });
  const execution = await workflowEngine.execute(definition, input.message, {
-  plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode, authorizedCapabilities, capabilityCeiling }, signal: input.signal,
+  plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode, authorizedCapabilities, capabilityCeiling }, signal: input.signal, resume: input.workflowResume,
   onEvent: event => input.onWorkflowEvent?.(event),
   deploymentExecutor: async (step, values) => executeWorkflowDeployment({ planFrom: step.planFrom!, outputs: values.outputs, timeoutMs: step.timeoutMs, signal: values.signal, onEvent: event => input.onWorkflowEvent?.({ ...event, workflowId: definition.id, stepId: step.id }) }),
   async agentExecutor(agentId, values) {
@@ -175,14 +175,15 @@ async function executeWorkflowJob(jobId: string) {
  const job=db.prepare("SELECT * FROM workflow_jobs WHERE id=?").get(jobId) as any;
  if(!job || !["queued","retrying"].includes(job.status))return;
  const runId=String(job.run_id),sessionId=String(job.session_id),userId=String(job.user_id);
- const history=messages.list(sessionId).map((row:any)=>({role:row.role as ChatMessage["role"],content:String(row.content)}));
+ const history=messages.list(sessionId).slice(0,-1).map((row:any)=>({role:row.role as ChatMessage["role"],content:String(row.content)}));
  db.prepare("UPDATE workflow_jobs SET status='running',started_at=COALESCE(started_at,?),updated_at=?,error=NULL WHERE id=?").run(new Date().toISOString(),new Date().toISOString(),jobId);
  db.prepare("UPDATE runs SET status='running' WHERE id=?").run(runId);
  events.add("workflow.run.started",{workflowId:job.workflow_id,source:"background-worker",attempt:job.attempts},sessionId,runId);
  try {
-  const execution=await executeRoutedMessage({userId,message:String(job.message),history,sessionId,workflowId:String(job.workflow_id),environment:job.environment as "test"|"staging"|"production",agentId:job.agent_id||undefined,modelId:job.model_id||undefined,
+  const checkpoint=job.checkpoint_json?JSON.parse(job.checkpoint_json):{completedStepIds:[],outputs:{}};
+  const execution=await executeRoutedMessage({userId,message:String(job.message),history,sessionId,workflowId:String(job.workflow_id),environment:job.environment as "test"|"staging"|"production",agentId:job.agent_id||undefined,modelId:job.model_id||undefined,workflowResume:checkpoint,
    onRuntimeEvent:event=>events.add(event.type,event,sessionId,runId),
-   onWorkflowEvent:event=>events.add(String((event as {type?:string}).type??"workflow.event"),event,sessionId,runId)
+   onWorkflowEvent:event=>{const item=event as {type?:string;stepId?:string;output?:unknown};events.add(String(item.type??"workflow.event"),event,sessionId,runId);if(item.type==="workflow.step.completed"&&item.stepId){const next={completedStepIds:[...new Set([...checkpoint.completedStepIds,item.stepId])],outputs:{...checkpoint.outputs,[item.stepId]:item.output}};db.prepare("UPDATE workflow_jobs SET checkpoint_json=?,updated_at=? WHERE id=?").run(JSON.stringify(next),new Date().toISOString(),jobId);checkpoint.completedStepIds=next.completedStepIds;checkpoint.outputs=next.outputs;}}
   });
   const result=execution.result;
   messages.add(sessionId,"assistant",result.content,{runId,workflowId:execution.workflowId,workflowStatus:execution.workflowStatus});
