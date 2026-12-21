@@ -156,6 +156,28 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  return { result, intent, workflowId: definition.id, workflowStatus: execution.status };
 }
 export const chatRoutes = new Hono();
+chatRoutes.get("/messages/search",c=>{
+ const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),role=c.req.query("role")??"",channel=c.req.query("channel")??"",from=c.req.query("from")??"",to=c.req.query("to")??"",limit=Math.min(100,Math.max(1,Number(c.req.query("limit")??50))),offset=Math.max(0,Number(c.req.query("offset")??0));
+ const clauses=["s.user_id=?"];const params:unknown[]=[uid];
+ if(q){clauses.push("m.content LIKE ?");params.push("%"+q.replace(/[\\%_]/g,"\\export const chatRoutes = new Hono();
+")+"%");}
+ if(role&&["user","assistant","system","tool"].includes(role)){clauses.push("m.role=?");params.push(role);}
+ if(channel){clauses.push("s.channel=?");params.push(channel);}
+ if(from){clauses.push("m.created_at>=?");params.push(from);}
+ if(to){clauses.push("m.created_at<=?");params.push(to);}
+ const where=clauses.join(" AND ");
+ const total=(db.prepare("SELECT COUNT(*) AS count FROM messages m JOIN sessions s ON s.id=m.session_id WHERE "+where).get(...params) as {count:number}).count;
+ const rows=db.prepare("SELECT m.id,m.session_id,m.role,m.content,m.metadata,m.created_at,s.title AS session_title,s.channel,s.agent_id FROM messages m JOIN sessions s ON s.id=m.session_id WHERE "+where+" ORDER BY m.created_at DESC LIMIT ? OFFSET ?").all(...params,limit,offset);
+ return c.json({messages:rows,total,limit,offset});
+});
+chatRoutes.get("/messages/export.csv",c=>{
+ const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),clauses=["s.user_id=?"],params:unknown[]=[uid];
+ if(q){clauses.push("m.content LIKE ?");params.push("%"+q+"%");}
+ const rows=db.prepare("SELECT m.created_at,s.title AS session_title,s.channel,m.role,m.content,m.metadata FROM messages m JOIN sessions s ON s.id=m.session_id WHERE "+clauses.join(" AND ")+" ORDER BY m.created_at DESC LIMIT 10000").all(...params) as Array<Record<string,unknown>>;
+ const cell=(v:unknown)=>'"'+String(v??"").replace(/"/g,'""').replace(/[\\r\\n]+/g," ")+'"';
+ const csv=["created_at,session,channel,role,content,metadata",...rows.map(x=>[x.created_at,x.session_title,x.channel,x.role,x.content,x.metadata].map(cell).join(","))].join("\\r\\n");
+ return new Response("\\uFEFF"+csv,{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="aether-messages.csv"',"Cache-Control":"no-store"}});
+});
 chatRoutes.post("/chat", async c => {
  const parsed = schema.safeParse(await c.req.json().catch(() => null)); if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
  const userId = currentUserId(c); let session = parsed.data.sessionId ? sessions.get(parsed.data.sessionId) : undefined;
