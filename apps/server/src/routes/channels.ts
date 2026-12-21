@@ -8,8 +8,13 @@ import { configureFeishu, disconnectFeishu, feishuStatus, receiveFeishuEvent } f
 
 export const channelRoutes = new Hono();
 const adapter = new GenericWebhookAdapter();
+channelRoutes.get("/channels/webhook/status",c=>c.json({configured:Boolean(process.env.WEBHOOK_TOKEN),endpoint:"/api/channels/webhook",authHeader:"X-Webhook-Token",testEndpoint:"/api/channels/webhook/test"}));
+channelRoutes.post("/channels/webhook/test",async c=>{
+ const token=c.req.header("X-Webhook-Token");if(!process.env.WEBHOOK_TOKEN||token!==process.env.WEBHOOK_TOKEN)return c.json({error:"Webhook Token 无效或未配置"},401);
+ try{const message=await adapter.parse(c.req.raw);return c.json({ok:true,validated:true,channel:message.channel,externalUserId:message.externalUserId,externalChatId:message.externalChatId,textLength:message.text.length,message:"认证和消息格式校验成功；测试请求不会触发 Agent。"});}catch(error){return c.json({error:error instanceof Error?error.message:"Invalid webhook payload"},400);}
+});
 channelRoutes.post("/channels/webhook/:token", async c => {
-  if (!process.env.WEBHOOK_TOKEN || c.req.param("token") !== process.env.WEBHOOK_TOKEN) return c.json({ error: "Unauthorized" }, 401);
+  const token=c.req.header("X-Webhook-Token")??c.req.param("token");if (!process.env.WEBHOOK_TOKEN || token !== process.env.WEBHOOK_TOKEN) return c.json({ error: "Unauthorized" }, 401);
   try {
     const m = await adapter.parse(c.req.raw);
     let session = sessions.list("local").find(x => x.channel === m.channel && x.title === m.externalChatId);
