@@ -40,7 +40,7 @@ channelRoutes.get("/channels/logs",c=>{
  const diagnostics=db.prepare("SELECT id,channel,event,level,message,details_json,created_at FROM channel_diagnostics WHERE (?='' OR channel=?) AND (?='' OR level=?) ORDER BY created_at DESC LIMIT ?").all(channel,channel,level,level,limit) as Array<Record<string,unknown>>;
  const inboxRaw=db.prepare("SELECT channel,message_id,status,last_error AS message,received_at AS created_at,attempts FROM channel_inbox WHERE (?='' OR channel=?) AND status IN ('failed','dead','processing') ORDER BY received_at DESC LIMIT ?").all(channel,channel,limit) as Array<Record<string,unknown>>;const inbox=inboxRaw.map(row=>({...row,id:String(row.channel)+":"+String(row.message_id),event:"inbox."+String(row.status),level:row.status==="failed"||row.status==="dead"?"error":"warning"}));
  const webhook=db.prepare("SELECT id,'webhook' AS channel,'request.'||status AS event,CASE WHEN status='success' THEN 'info' ELSE 'error' END AS level,error AS message,created_at FROM webhook_audit_logs WHERE (?='' OR 'webhook'=?) ORDER BY created_at DESC LIMIT ?").all(channel,channel,limit) as Array<Record<string,unknown>>;
- const records:any[]=[...diagnostics,...inbox,...webhook].filter(row=>!level||row.level===level).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,limit);
+ const records:any[]=[...diagnostics,...inbox,...webhook].filter(row=>!level||row.level===level).sort((a:any,b:any)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,limit);
  return c.json({records});
 });
 
