@@ -1,0 +1,23 @@
+import{useEffect,useState}from"react";import{Activity,Bot,Brain,Database,FileText,MessageSquare,AlertTriangle,RefreshCw,Workflow,Rocket}from"lucide-react";
+type Overview={generatedAt:string;metrics:Record<string,number>;workflowByStatus:Array<{status:string;count:number}>;deploymentByStatus:Array<{status:string;count:number}>;recentEvents:Array<{id:string;run_id?:string;type:string;payload:any;created_at:string;session_title:string}>;failures:Array<{id:string;run_id?:string;type:string;payload:any;created_at:string;session_title:string}>};
+async function api(path:string){const r=await fetch("/api"+path);const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error??String(r.status));return d;}
+function Metric({label,value,icon:Icon,detail}:{label:string;value:number;icon:any;detail:string}){return <article className="module-card"><div className="module-icon"><Icon size={18}/></div><div className="module-tag">{detail}</div><h3>{value.toLocaleString()}</h3><p>{label}</p></article>}
+const names:Record<string,string>={"run.started":"任务开始","run.completed":"任务完成","run.failed":"任务失败","workflow.step.started":"Workflow 节点开始","workflow.step.completed":"Workflow 节点完成","workflow.step.failed":"Workflow 节点失败","workflow.completed":"Workflow 完成","tool.started":"工具开始","tool.completed":"工具完成"};
+export default function OverviewPage(){const[data,D]=useState<Overview|null>(null),[error,E]=useState(""),[busy,B]=useState(false);
+const load=async()=>{B(true);try{D(await api("/overview"));E("");}catch(e){E(String(e));}finally{B(false);}};
+useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),10000);return()=>window.clearInterval(timer);},[]);
+const m=data?.metrics??{};
+return <div style={{display:"grid",gap:16}}><div className="content-panel"><div className="skills-toolbar"><div><h2>系统运行总览</h2><p className="muted-text">真实读取 SQLite 中的会话、运行任务、Workflow、知识库与部署数据。每 10 秒自动刷新。</p></div><button className="secondary-button" disabled={busy} onClick={()=>void load()}><RefreshCw size={14}/>刷新</button></div>{error&&<div className="error-banner">{error}</div>}<div className="module-grid">
+<Metric label="会话" value={m.sessions??0} icon={MessageSquare} detail="SQLite"/>
+<Metric label="消息" value={m.messages??0} icon={Database} detail="持久化"/>
+<Metric label="近 24 小时运行" value={m.runs24h??0} icon={Activity} detail={"失败 "+(m.failedRuns24h??0)}/>
+<Metric label="执行中 Workflow" value={m.activeWorkflowJobs??0} icon={Workflow} detail={"失败 "+(m.failedWorkflowJobs??0)}/>
+<Metric label="部署任务" value={m.deployments??0} icon={Rocket} detail={"执行中 "+(m.activeDeployments??0)}/>
+<Metric label="失败部署" value={m.failedDeployments??0} icon={AlertTriangle} detail="部署历史"/>
+<Metric label="知识库文档" value={m.documents??0} icon={FileText} detail="文档数"/>
+<Metric label="长期记忆" value={m.memories??0} icon={Brain} detail="未归档且未过期"/>
+<Metric label="近 24 小时 MCP 调用" value={m.mcpCalls24h??0} icon={Bot} detail="工具审计"/>
+</div><p className="muted-text">最近更新：{data?.generatedAt?new Date(data.generatedAt).toLocaleString():"尚未读取"}</p></div>
+<div className="bottom-grid"><section className="panel"><div className="panel-heading"><h2>最近运行事件</h2><span>{data?.recentEvents.length??0}</span></div>{data?.recentEvents.length?data.recentEvents.map(event=><div className="milestone" key={event.id}><div className={event.type.includes("failed")?"milestone-check":"module-icon"}>{event.type.includes("failed")?<AlertTriangle size={14}/>:<Activity size={14}/>}</div><div style={{minWidth:0,flex:1}}><strong>{names[event.type]??event.type}</strong><small>{event.session_title} · {event.created_at}</small>{event.payload?.error&&<small className="error-text">{event.payload.error}</small>}</div></div>):<p className="muted-text">尚无运行事件。</p>}</section>
+<section className="panel"><div className="panel-heading"><h2>需要关注</h2><span>{data?.failures.length??0}</span></div>{data?.failures.length?data.failures.map(event=><div className="data-row" key={event.id}><div><strong>{event.type==="run.failed"?"运行失败":"Workflow 节点失败"}</strong><small>{event.session_title} · {event.created_at}</small><small className="error-text">{event.payload?.error??"需要查看执行日志"}</small></div></div>):<div className="empty-state">当前没有记录到失败事件。</div>}<div className="info-row"><span>运行中向量重建</span><strong>{m.activeVectorRebuilds??0}</strong></div><div className="info-row"><span>Workflow 任务总数</span><strong>{m.workflowJobs??0}</strong></div></section></div></div>;
+}
