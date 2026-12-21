@@ -80,6 +80,20 @@ deploymentRoutes.get("/deployments/runs/:id",c=>{const run=db.prepare("SELECT * 
 deploymentRoutes.post("/deployments/runs/:id/refresh",async c=>{const run=db.prepare("SELECT * FROM deployment_runs WHERE id=?").get(c.req.param("id")) as any;if(!run)return c.json({error:"部署任务不存在"},404);if(!run.external_run_id)return c.json({error:"企业流水线尚未返回外部任务 ID"},409);let config:RestConfig;try{config=runtimeConfig();}catch(e){return c.json({error:e instanceof Error?e.message:"部署环境配置缺失"},400);}try{const path=safePath(config.statusPath,{runId:String(run.external_run_id),pipelineId:String(run.pipeline_id)});const headers:Record<string,string>={[config.authHeader]:config.authPrefix+config.token};if(config.adapter==="columbus"&&config.appKey)headers["o-AppKey"]=config.appKey;const response=await fetch(new URL(path,config.baseUrl),{method:"GET",redirect:"manual",headers,signal:AbortSignal.timeout(15_000)});const raw=await response.text();let data:any;try{data=raw?JSON.parse(raw):{};}catch{data={raw:raw.slice(0,4000)};}if(response.status>=300&&response.status<400)throw Error("部署 API 不允许重定向");if(!response.ok)throw Error("部署状态 API 返回 "+response.status+": "+String(data.message??data.error??raw).slice(0,1000));const external=String(data.status??data.state??data.data?.status??data.data?.state??data.data?.workflowStatus??"").toLowerCase();const columbusStatus=config.adapter==="columbus"?mapColumbusWorkflowStatus(data):undefined;const mapped=columbusStatus==="failed"||["failed","error","cancelled","canceled"].includes(external)?"failed":columbusStatus==="completed"||["success","succeeded","completed","finished"].includes(external)?"completed":run.status==="submitted"?"running":run.status;db.prepare("UPDATE deployment_runs SET status=?,response_json=?,error=?,updated_at=? WHERE id=?").run(mapped,JSON.stringify(data).slice(0,10000),mapped==="failed"?String(data.message??data.error??"企业流水线执行失败").slice(0,2000):null,now(),run.id);recordDeploymentEvent(run.id,"deployment.status.refreshed",{status:mapped,externalStatus:external,response:data});return c.json({runId:run.id,status:mapped,externalStatus:external,response:data});}catch(e){return c.json({error:e instanceof Error?e.message:"查询流水线状态失败"},502);}});
 
 
+deploymentRoutes.get("/deployments/overview",c=>{
+ const byStatus=db.prepare("SELECT status,COUNT(*) AS count FROM deployment_runs GROUP BY status").all() as Array<{status:string;count:number}>;
+ const runs=db.prepare("SELECT id,service_id,source_type,source_id,environment,branch,pipeline_id,status,external_run_id,error,created_at,updated_at FROM deployment_runs ORDER BY created_at DESC LIMIT 20").all();
+ return c.json({generatedAt:now(),total:Number((db.prepare("SELECT COUNT(*) AS count FROM deployment_runs").get() as {count:number}).count),byStatus,recentRuns:runs});
+});
+deploymentRoutes.post("/deployments/runs/refresh-active",async c=>{
+ const rows=db.prepare("SELECT id FROM deployment_runs WHERE status IN ('submitted','running') AND external_run_id IS NOT NULL ORDER BY updated_at LIMIT 25").all() as Array<{id:string}>;
+ const results:Array<{runId:string;status:string;error?:string}>=[];
+ for(const row of rows){
+  try{const response=await deploymentRoutes.request("/deployments/runs/"+encodeURIComponent(row.id)+"/refresh",{method:"POST"});const data=await response.json() as any;results.push({runId:row.id,status:String(data.status??(response.ok?"unknown":"error")),...(!response.ok?{error:String(data.error??response.status)}:{})});}
+  catch(error){results.push({runId:row.id,status:"refresh_error",error:error instanceof Error?error.message:String(error)});}
+ }
+ return c.json({checked:results.length,results});
+});
 export async function executeWorkflowDeployment(input:{planFrom:string;outputs:Record<string,unknown>;timeoutMs?:number;signal?:AbortSignal;onEvent?:(event:Record<string,unknown>)=>void}){
  const source=input.outputs[input.planFrom] as any;
  const raw=typeof source==="string"?source:typeof source?.content==="string"?source.content:typeof source?.output==="string"?source.output:"";
