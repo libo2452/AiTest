@@ -25,7 +25,7 @@ test("stdio demo MCP connects, discovers tools, rejects direct log access and al
   });
   assert.equal(workflow.status,"completed");
   assert.match(JSON.stringify(workflow.outputs["search-logs"]),/Failed to create order/);
-  const audits=manager.audit(10) as Array<{tool_name:string;status:string}>;
-  assert.equal(audits.length,1); assert.equal(audits[0]?.tool_name,"search_logs"); assert.equal(audits[0]?.status,"success");
+  const audits=manager.audit(10) as Array<{tool_name:string;status:string;result_json:string|null}>;
+  assert.equal(audits.length,1); assert.equal(audits[0]?.tool_name,"search_logs"); assert.equal(audits[0]?.status,"success"); assert.match(audits[0]?.result_json??"",/Failed to create order/);
  } finally { await manager.disconnect("demo-logs"); db.close(); }
 });
