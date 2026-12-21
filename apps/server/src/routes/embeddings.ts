@@ -40,6 +40,14 @@ embeddingRoutes.get("/vector-index/rebuild/:id",c=>{
  if(!job)return c.json({error:"Vector rebuild job not found"},404);
  return c.json({...job,result:job.result_json?JSON.parse(job.result_json):null});
 });
+embeddingRoutes.post("/vector-index/rebuild/:id/retry",c=>{
+ const uid=currentUserId(c),previous=db.prepare("SELECT status FROM vector_rebuild_jobs WHERE id=? AND user_id=?").get(c.req.param("id"),uid) as {status:string}|undefined;
+ if(!previous)return c.json({error:"Vector rebuild job not found"},404);
+ if(previous.status!=="failed")return c.json({error:"只有失败的重建任务可以重新执行"},409);
+ const running=db.prepare("SELECT id FROM vector_rebuild_jobs WHERE status IN ('queued','running') LIMIT 1").get();
+ if(running)return c.json({error:"已有重建任务正在执行"},409);
+ const jobId=id(),stamp=now();db.prepare("INSERT INTO vector_rebuild_jobs(id,user_id,status,stage,created_at,updated_at) VALUES(?,?,'queued','queued',?,?)").run(jobId,uid,stamp,stamp);scheduleRebuild(jobId);return c.json({jobId,status:"queued"},202);
+});
 embeddingRoutes.get("/vector-index/rebuild",c=>{
  const job=db.prepare("SELECT id,status,stage,processed,total,result_json,error,created_at,updated_at,started_at,finished_at FROM vector_rebuild_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 1").get(currentUserId(c)) as any;
  return c.json({job:job?{...job,result:job.result_json?JSON.parse(job.result_json):null}:null});
