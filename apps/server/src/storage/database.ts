@@ -47,4 +47,6 @@ db.exec(`CREATE TABLE IF NOT EXISTS deployment_services(id TEXT PRIMARY KEY,defi
 
 ensureColumn("deployment_services","deleted","INTEGER NOT NULL DEFAULT 0");
 
-db.exec("CREATE TABLE IF NOT EXISTS workflow_jobs(id TEXT PRIMARY KEY,run_id TEXT NOT NULL UNIQUE,session_id TEXT NOT NULL REFERENCES sessions(id),user_id TEXT NOT NULL,workflow_id TEXT NOT NULL,message TEXT NOT NULL,environment TEXT NOT NULL,agent_id TEXT,model_id TEXT,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,error TEXT,result_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,started_at TEXT,finished_at TEXT); CREATE INDEX IF NOT EXISTS idx_workflow_jobs_user ON workflow_jobs(user_id,created_at DESC); CREATE INDEX IF NOT EXISTS idx_workflow_jobs_status ON workflow_jobs(status,created_at);");
+db.exec("CREATE TABLE IF NOT EXISTS workflow_jobs(id TEXT PRIMARY KEY,run_id TEXT NOT NULL UNIQUE,session_id TEXT NOT NULL REFERENCES sessions(id),user_id TEXT NOT NULL,workflow_id TEXT NOT NULL,message TEXT NOT NULL,environment TEXT NOT NULL,agent_id TEXT,model_id TEXT,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,error TEXT,result_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,started_at TEXT,finished_at TEXT,checkpoint_json TEXT NOT NULL DEFAULT '{}'); CREATE INDEX IF NOT EXISTS idx_workflow_jobs_user ON workflow_jobs(user_id,created_at DESC); CREATE INDEX IF NOT EXISTS idx_workflow_jobs_status ON workflow_jobs(status,created_at);");
+
+ensureColumn("workflow_jobs","checkpoint_json","TEXT NOT NULL DEFAULT '{}'");
