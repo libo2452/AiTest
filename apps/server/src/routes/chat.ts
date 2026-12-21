@@ -170,39 +170,73 @@ chatRoutes.post("/chat", async c => {
   return c.json({ sessionId, agentId: defaultAgent.id, ...result, routing: { intent: execution.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus } });
  } catch (error) { const message = error instanceof Error ? error.message : "Agent execution failed"; runs.fail(run.id, message); events.add("run.failed", { error: message }, sessionId, run.id); return c.json({ sessionId, error: message }, 502); }
 });
-chatRoutes.post("/workflows/:id/runs", async c => {
- const body = await c.req.json().catch(() => ({})) as { message?: unknown; sessionId?: unknown; environment?: unknown; modelId?: unknown; agentId?: unknown };
- const message = typeof body.message === "string" ? body.message.trim() : "";
- if (!message || message.length > 20000) return c.json({ error: "测试消息不能为空且不能超过 20000 字符" }, 400);
- const environment: "test" | "staging" | "production" = ["test","staging","production"].includes(String(body.environment)) ? body.environment as "test" | "staging" | "production" : "test";
- const userId = currentUserId(c);
- let session = typeof body.sessionId === "string" ? sessions.get(body.sessionId) : undefined;
- if (body.sessionId && (!session || session.user_id !== userId)) return c.json({ error: "Session not found" }, 404);
- session ??= sessions.create({ userId, agentId: defaultAgent.id, title: "[Workflow] " + message.slice(0, 36) });
- const sessionId = String(session.id);
- const history = messages.list(sessionId).map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) }));
- messages.add(sessionId, "user", message, { workflowId: c.req.param("id"), environment });
- const run = runs.start(sessionId, defaultAgent.id);
- events.add("run.started", { agentId: defaultAgent.id, workflowId: c.req.param("id"), environment, source: "workflow-debug" }, sessionId, run.id);
- const aborter = new AbortController();
- const abort = () => aborter.abort();
- c.req.raw.signal.addEventListener("abort", abort, { once: true });
+async function executeWorkflowJob(jobId: string) {
+ const job=db.prepare("SELECT * FROM workflow_jobs WHERE id=?").get(jobId) as any;
+ if(!job || !["queued","retrying"].includes(job.status))return;
+ const runId=String(job.run_id),sessionId=String(job.session_id),userId=String(job.user_id);
+ const history=messages.list(sessionId).map((row:any)=>({role:row.role as ChatMessage["role"],content:String(row.content)}));
+ db.prepare("UPDATE workflow_jobs SET status='running',started_at=COALESCE(started_at,?),updated_at=?,error=NULL WHERE id=?").run(new Date().toISOString(),new Date().toISOString(),jobId);
+ db.prepare("UPDATE runs SET status='running' WHERE id=?").run(runId);
+ events.add("workflow.run.started",{workflowId:job.workflow_id,source:"background-worker",attempt:job.attempts},sessionId,runId);
  try {
-  const execution = await executeRoutedMessage({ userId, message, history, sessionId, workflowId: c.req.param("id"), environment, agentId: typeof body.agentId === "string" ? body.agentId : undefined, modelId: typeof body.modelId === "string" ? body.modelId : undefined, signal: aborter.signal,
-   onRuntimeEvent: event => events.add(event.type, event, sessionId, run.id),
-   onWorkflowEvent: event => events.add(String((event as { type?: string }).type ?? "workflow.event"), event, sessionId, run.id)
+  const execution=await executeRoutedMessage({userId,message:String(job.message),history,sessionId,workflowId:String(job.workflow_id),environment:job.environment as "test"|"staging"|"production",agentId:job.agent_id||undefined,modelId:job.model_id||undefined,
+   onRuntimeEvent:event=>events.add(event.type,event,sessionId,runId),
+   onWorkflowEvent:event=>events.add(String((event as {type?:string}).type??"workflow.event"),event,sessionId,runId)
   });
-  const result = execution.result;
-  messages.add(sessionId, "assistant", result.content, { runId: run.id, intent: execution.intent.intent, workflowId: execution.workflowId, workflowStatus: execution.workflowStatus });
-  await archiveCompletedTurn(userId, sessionId, message, result.content);
-  runs.finish(run.id, result); events.add("run.completed", result, sessionId, run.id);
-  return c.json({ runId: run.id, sessionId, workflowId: execution.workflowId, status: execution.workflowStatus, result });
- } catch (error) {
-  const aborted = aborter.signal.aborted || (error instanceof Error && error.name === "AbortError");
-  const reason = aborted ? "Workflow execution cancelled" : error instanceof Error ? error.message : "Workflow execution failed";
-  runs.fail(run.id, reason); events.add(aborted ? "run.cancelled" : "run.failed", { error: reason }, sessionId, run.id);
-  return c.json({ runId: run.id, sessionId, error: reason }, aborted ? 400 : 502);
- } finally { c.req.raw.signal.removeEventListener("abort", abort); }
+  const result=execution.result;
+  messages.add(sessionId,"assistant",result.content,{runId,workflowId:execution.workflowId,workflowStatus:execution.workflowStatus});
+  await archiveCompletedTurn(userId,sessionId,String(job.message),result.content);
+  runs.finish(runId,result);events.add("run.completed",result,sessionId,runId);
+  db.prepare("UPDATE workflow_jobs SET status='completed',result_json=?,error=NULL,finished_at=?,updated_at=? WHERE id=?").run(JSON.stringify({result,status:execution.workflowStatus}),new Date().toISOString(),new Date().toISOString(),jobId);
+ }catch(error){
+  const reason=error instanceof Error?error.message:"Workflow execution failed";
+  runs.fail(runId,reason);events.add("run.failed",{error:reason},sessionId,runId);
+  db.prepare("UPDATE workflow_jobs SET status='failed',error=?,finished_at=?,updated_at=? WHERE id=?").run(reason,new Date().toISOString(),new Date().toISOString(),jobId);
+ }
+}
+const activeWorkflowJobs=new Set<string>();
+function scheduleWorkflowJob(jobId:string){
+ if(activeWorkflowJobs.has(jobId))return;
+ activeWorkflowJobs.add(jobId);
+ setImmediate(()=>{void executeWorkflowJob(jobId).finally(()=>activeWorkflowJobs.delete(jobId));});
+}
+export function recoverWorkflowJobs(){
+ const stamp=new Date().toISOString();
+ db.prepare("UPDATE workflow_jobs SET status='failed',error='服务器在任务执行期间重启；可从运行历史重试',finished_at=?,updated_at=? WHERE status='running'").run(stamp,stamp);
+ const queued=db.prepare("SELECT id FROM workflow_jobs WHERE status IN ('queued','retrying') ORDER BY created_at").all() as Array<{id:string}>;
+ for(const job of queued)scheduleWorkflowJob(job.id);
+}
+chatRoutes.post("/workflows/:id/runs",async c=>{
+ const body=await c.req.json().catch(()=>({})) as {message?:unknown;environment?:unknown;modelId?:unknown;agentId?:unknown};
+ const message=typeof body.message==="string"?body.message.trim():"";
+ if(!message||message.length>20000)return c.json({error:"运行消息不能为空且不能超过 20000 字符"},400);
+ await ensureWorkflows();
+ try{workflowRegistry.get(c.req.param("id"));}catch{return c.json({error:"Workflow not found"},404);}
+ const environment:["test","staging","production"][number]=["test","staging","production"].includes(String(body.environment))?body.environment as any:"test";
+ const userId=currentUserId(c);
+ const session=sessions.create({userId,agentId:typeof body.agentId==="string"?body.agentId:defaultAgent.id,title:"[Workflow] "+message.slice(0,36)});
+ const sessionId=String(session.id),run=runs.start(sessionId,defaultAgent.id),jobId=crypto.randomUUID(),stamp=new Date().toISOString();
+ messages.add(sessionId,"user",message,{workflowId:c.req.param("id"),environment});
+ events.add("run.started",{agentId:defaultAgent.id,workflowId:c.req.param("id"),environment,source:"workflow-manual"},sessionId,run.id);
+ db.prepare("INSERT INTO workflow_jobs(id,run_id,session_id,user_id,workflow_id,message,environment,agent_id,model_id,status,attempts,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'queued',1,?,?)").run(jobId,run.id,sessionId,userId,c.req.param("id"),message,environment,typeof body.agentId==="string"?body.agentId:null,typeof body.modelId==="string"?body.modelId:null,stamp,stamp);
+ events.add("workflow.run.queued",{workflowId:c.req.param("id"),jobId,environment},sessionId,run.id);
+ scheduleWorkflowJob(jobId);
+ return c.json({runId:run.id,jobId,workflowId:c.req.param("id"),status:"queued"},202);
+});
+chatRoutes.get("/workflows/runs/:runId/status",c=>{
+ const job=db.prepare("SELECT id,run_id,workflow_id,status,attempts,error,result_json,created_at,updated_at,started_at,finished_at FROM workflow_jobs WHERE run_id=? AND user_id=?").get(c.req.param("runId"),currentUserId(c)) as any;
+ if(!job)return c.json({error:"Workflow run not found"},404);
+ return c.json({...job,result:job.result_json?JSON.parse(job.result_json):null});
+});
+chatRoutes.post("/workflows/runs/:runId/retry",c=>{
+ const userId=currentUserId(c),job=db.prepare("SELECT * FROM workflow_jobs WHERE run_id=? AND user_id=?").get(c.req.param("runId"),userId) as any;
+ if(!job)return c.json({error:"Workflow run not found"},404);
+ if(!["failed"].includes(job.status))return c.json({error:"只有失败的 Workflow 才能重试"},409);
+ const run=runs.start(String(job.session_id),defaultAgent.id),stamp=new Date().toISOString();
+ db.prepare("UPDATE workflow_jobs SET run_id=?,status='retrying',attempts=attempts+1,error=NULL,result_json=NULL,finished_at=NULL,updated_at=? WHERE id=?").run(run.id,stamp,job.id);
+ events.add("workflow.run.retry_queued",{workflowId:job.workflow_id,previousRunId:job.run_id,attempt:Number(job.attempts)+1},String(job.session_id),run.id);
+ scheduleWorkflowJob(String(job.id));
+ return c.json({runId:run.id,jobId:job.id,status:"retrying"},202);
 });
 chatRoutes.post("/chat/stream", async c => {
  const parsed = schema.safeParse(await c.req.json().catch(() => null)); if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
