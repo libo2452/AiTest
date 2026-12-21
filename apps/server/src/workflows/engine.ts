@@ -8,12 +8,19 @@ export interface WorkflowExecutionOptions {
  deploymentExecutor?: (step: WorkflowStep, values: { message: string; outputs: Record<string, unknown>; context: PluginContext; signal?: AbortSignal }) => Promise<unknown>;
  plugins: PluginRegistry; skills: SkillLoader; context: PluginContext; signal?: AbortSignal;
  agentExecutor: (agentId: string, values: Record<string, unknown>) => Promise<unknown>;
- onEvent?: (event: { type: string; workflowId: string; stepId?: string; status?: string; durationMs?: number; error?: string }) => void;
+ onEvent?: (event: { type: string; workflowId: string; stepId?: string; status?: string; durationMs?: number; error?: string; output?: unknown }) => void;
+ resume?: { completedStepIds: string[]; outputs: Record<string, unknown> };
 }
 export class WorkflowEngine {
  async execute(definition: WorkflowDefinition, message: string, options: WorkflowExecutionOptions): Promise<WorkflowExecutionResult> {
   const outputs: Record<string, unknown> = {}, steps: WorkflowStepResult[] = [], authorizedCapabilities = new Set(options.context.authorizedCapabilities ?? []); let finalOutput: unknown;
   for (const step of definition.steps) {
+   if (options.resume?.completedStepIds.includes(step.id)) {
+    outputs[step.id] = options.resume.outputs[step.id];
+    if (step.type === "agent") finalOutput = outputs[step.id];
+    steps.push({ stepId: step.id, type: step.type, status: "completed", output: outputs[step.id] });
+    continue;
+   }
    if (options.signal?.aborted) throw new DOMException("Workflow execution stopped", "AbortError");
    const startedAt = Date.now(); options.onEvent?.({ type: "workflow.step.started", workflowId: definition.id, stepId: step.id });
    try {
@@ -23,7 +30,7 @@ export class WorkflowEngine {
     else if (step.type === "agent") { if (!step.agent) throw new Error("Agent step requires an agent id"); output = await options.agentExecutor(step.agent, { message, context: options.context, outputs, authorizedCapabilities: [...authorizedCapabilities] }); finalOutput = output; }
     else { if (!options.deploymentExecutor) throw new Error("Deployment step is not configured"); output = await options.deploymentExecutor(step, { message, outputs, context: options.context, signal: options.signal }); }
     outputs[step.id] = output; steps.push({ stepId: step.id, type: step.type, status: "completed", output });
-    options.onEvent?.({ type: "workflow.step.completed", workflowId: definition.id, stepId: step.id, status: "completed", durationMs: Date.now() - startedAt });
+    options.onEvent?.({ type: "workflow.step.completed", workflowId: definition.id, stepId: step.id, status: "completed", durationMs: Date.now() - startedAt, output });
    } catch (error) {
     if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     const reason = error instanceof Error ? error.message : "Workflow step failed"; steps.push({ stepId: step.id, type: step.type, status: "failed", error: reason }); outputs[step.id] = { error: reason };
