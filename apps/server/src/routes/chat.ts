@@ -170,10 +170,12 @@ chatRoutes.get("/messages/search",c=>{
  return c.json({messages:rows,total,limit,offset});
 });
 chatRoutes.get("/messages/export.csv",c=>{
- const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),role=c.req.query("role")??"",channel=c.req.query("channel")??"",clauses=["s.user_id=?"],params:(string|number|null)[]=[uid];
+ const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),role=c.req.query("role")??"",channel=c.req.query("channel")??"",from=c.req.query("from")??"",to=c.req.query("to")??"",clauses=["s.user_id=?"],params:(string|number|null)[]=[uid];
  if(q){clauses.push("m.content LIKE ?");params.push("%"+q.replace(/[%_]/g,"")+"%");}
  if(role&&["user","assistant","system","tool"].includes(role)){clauses.push("m.role=?");params.push(role);}
  if(channel){clauses.push("s.channel=?");params.push(channel);}
+ if(from){clauses.push("m.created_at>=?");params.push(from);}
+ if(to){clauses.push("m.created_at<=?");params.push(to);}
  const rows=db.prepare("SELECT m.created_at,s.title AS session_title,s.channel,m.role,m.content,m.metadata FROM messages m JOIN sessions s ON s.id=m.session_id WHERE "+clauses.join(" AND ")+" ORDER BY m.created_at DESC LIMIT 10000").all(...params) as Array<Record<string,unknown>>;
  const cell=(v:unknown)=>{const value=String(v??"").replace(/"/g,'""').replace(/[\\r\\n]+/g," ");const safe=/^[=+@-]/.test(value)?"'"+value:value;return '"' + safe + '"' ;};
  const csv=["created_at,session,channel,role,content,metadata",...rows.map(x=>[x.created_at,x.session_title,x.channel,x.role,x.content,x.metadata].map(cell).join(","))].join("\\r\\n");
