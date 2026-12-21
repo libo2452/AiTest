@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { db, now } from "../storage/database.js";
 import { GenericWebhookAdapter } from "../channels/webhook.js";
 import { beginWeChatLogin, disconnectWeChat, pollWeChatLogin, startWeChatMonitor, wechatStatus } from "../channels/wechat-clawbot.js";
 import { chatRoutes } from "./chat.js";
@@ -8,17 +10,24 @@ import { configureFeishu, disconnectFeishu, feishuStatus, receiveFeishuEvent } f
 
 export const channelRoutes = new Hono();
 const adapter = new GenericWebhookAdapter();
-channelRoutes.get("/channels/webhook/status",c=>c.json({configured:Boolean(process.env.WEBHOOK_TOKEN),endpoint:"/api/channels/webhook",authHeader:"X-Webhook-Token",testEndpoint:"/api/channels/webhook/test"}));
+const webhookSettingKey="webhook_channel_token";
+function webhookEncryptionKey(){const secret=process.env.CHANNEL_CREDENTIALS_KEY;if(!secret||secret.length<24)throw new Error("请配置至少 24 个字符的 CHANNEL_CREDENTIALS_KEY");return createHash("sha256").update(secret).digest();}
+function storedWebhookToken(){const row=db.prepare("SELECT value FROM app_settings WHERE key=?").get(webhookSettingKey) as {value:string}|undefined;if(!row)return undefined;const bytes=Buffer.from(row.value,"base64"),decipher=createDecipheriv("aes-256-gcm",webhookEncryptionKey(),bytes.subarray(0,12));decipher.setAuthTag(bytes.subarray(12,28));return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString("utf8");}
+function currentWebhookToken(){return process.env.WEBHOOK_TOKEN||storedWebhookToken();}
+function saveWebhookToken(token:string){const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",webhookEncryptionKey(),iv),body=Buffer.concat([cipher.update(token,"utf8"),cipher.final()]);db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(webhookSettingKey,Buffer.concat([iv,cipher.getAuthTag(),body]).toString("base64"),now());}
+channelRoutes.get("/channels/webhook/status",c=>{try{return c.json({configured:Boolean(currentWebhookToken()),managed:!process.env.WEBHOOK_TOKEN,source:process.env.WEBHOOK_TOKEN?"environment":storedWebhookToken()?"database":"none",endpoint:"/api/channels/webhook",authHeader:"X-Webhook-Token",testEndpoint:"/api/channels/webhook/test"});}catch(error){return c.json({error:error instanceof Error?error.message:"Webhook status failed"},500);}});
+channelRoutes.put("/channels/webhook/config",async c=>{if(process.env.WEBHOOK_TOKEN)return c.json({error:"当前使用环境变量 WEBHOOK_TOKEN 管理凭据；请修改服务端环境变量后重启"},409);const body=await c.req.json().catch(()=>({})) as {token?:unknown};if(typeof body.token!=="string"||body.token.length<32||body.token.length>512)return c.json({error:"Token 长度必须为 32 到 512 个字符"},400);try{saveWebhookToken(body.token);return c.json({ok:true,configured:true,source:"database"});}catch(error){return c.json({error:error instanceof Error?error.message:"Webhook token save failed"},400);}});
+channelRoutes.delete("/channels/webhook/config",c=>{db.prepare("DELETE FROM app_settings WHERE key=?").run(webhookSettingKey);return c.json({ok:true,configured:Boolean(process.env.WEBHOOK_TOKEN),source:process.env.WEBHOOK_TOKEN?"environment":"none"});});
 channelRoutes.post("/channels/webhook/test",async c=>{
- const token=c.req.header("X-Webhook-Token");if(!process.env.WEBHOOK_TOKEN||token!==process.env.WEBHOOK_TOKEN)return c.json({error:"Webhook Token 无效或未配置"},401);
+ const token=c.req.header("X-Webhook-Token");if(!currentWebhookToken()||token!==currentWebhookToken())return c.json({error:"Webhook Token 无效或未配置"},401);
  try{const message=await adapter.parse(c.req.raw);return c.json({ok:true,validated:true,channel:message.channel,externalUserId:message.externalUserId,externalChatId:message.externalChatId,textLength:message.text.length,message:"认证和消息格式校验成功；测试请求不会触发 Agent。"});}catch(error){return c.json({error:error instanceof Error?error.message:"Invalid webhook payload"},400);}
 });
 channelRoutes.post("/channels/webhook",async c=>{
- const token=c.req.header("X-Webhook-Token");if(!process.env.WEBHOOK_TOKEN||token!==process.env.WEBHOOK_TOKEN)return c.json({error:"Unauthorized"},401);
+ const token=c.req.header("X-Webhook-Token");if(!currentWebhookToken()||token!==currentWebhookToken())return c.json({error:"Unauthorized"},401);
  try{const m=await adapter.parse(c.req.raw);let session=sessions.list("local").find(x=>x.channel===m.channel&&x.title===m.externalChatId);session??=sessions.create({userId:"local",channel:m.channel,title:m.externalChatId});const response=await chatRoutes.request("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:m.text,sessionId:session.id})});return new Response(await response.text(),{status:response.status,headers:{"Content-Type":"application/json"}});}catch(error){return c.json({error:error instanceof Error?error.message:"Invalid webhook"},400);}
 });
 channelRoutes.post("/channels/webhook/:token", async c => {
-  const token=c.req.header("X-Webhook-Token")??c.req.param("token");if (!process.env.WEBHOOK_TOKEN || token !== process.env.WEBHOOK_TOKEN) return c.json({ error: "Unauthorized" }, 401);
+  const token=c.req.header("X-Webhook-Token")??c.req.param("token");if (!currentWebhookToken() || token !== currentWebhookToken()) return c.json({ error: "Unauthorized" }, 401);
   try {
     const m = await adapter.parse(c.req.raw);
     let session = sessions.list("local").find(x => x.channel === m.channel && x.title === m.externalChatId);
