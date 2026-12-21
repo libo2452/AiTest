@@ -7,7 +7,7 @@ import { registerMcpPlugins } from "../plugins/mcp-plugin-bridge.js";
 import { WorkflowEngine } from "../workflows/engine.js";
 test("stdio demo MCP connects, discovers tools, rejects direct log access and allows workflow Skill-authorized queries",async()=>{
  const db=new DatabaseSync(":memory:");
- db.exec("CREATE TABLE mcp_audit_logs(id TEXT PRIMARY KEY,server_id TEXT NOT NULL,tool_name TEXT NOT NULL,capability TEXT,environment TEXT,arguments_json TEXT NOT NULL,status TEXT NOT NULL,duration_ms INTEGER NOT NULL,error TEXT,created_at TEXT NOT NULL)");
+ db.exec("CREATE TABLE mcp_audit_logs(id TEXT PRIMARY KEY,server_id TEXT NOT NULL,tool_name TEXT NOT NULL,capability TEXT,environment TEXT,arguments_json TEXT NOT NULL,result_json TEXT,status TEXT NOT NULL,duration_ms INTEGER NOT NULL,error TEXT,created_at TEXT NOT NULL)");
  const manager=new McpConnectionManager([{id:"demo-logs",name:"Demo logs",enabled:true,transport:"stdio",command:"pnpm",args:["exec","tsx","src/mcp/demo-logs-server.ts"],cwd:process.cwd(),capabilities:{"log.search":"search_logs","log.record":"get_log_record"},productionReadOnlyTools:["search_logs","get_log_record"]}],db);
  try {
   const status=await manager.connect("demo-logs");
