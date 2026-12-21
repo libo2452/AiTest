@@ -7,7 +7,7 @@ observabilityRoutes.get("/events",c=>c.json({events:events.list(c.req.query("ses
 observabilityRoutes.get("/overview",c=>{
  const userId=currentUserId(c),since=new Date(Date.now()-24*60*60*1000).toISOString();
  const count=(sql:string,...params:any[])=>Number((db.prepare(sql).get(...params) as {count:number}).count??0);
- const grouped=(sql:string,...params:unknown[])=>db.prepare(sql).all(...params) as Array<{status:string;count:number}>;
+ const grouped=(sql:string,...params:any[])=>db.prepare(sql).all(...params) as Array<{status:string;count:number}>;
  const metrics={
   sessions:count("SELECT COUNT(*) AS count FROM sessions WHERE user_id IS ?",userId),
   messages:count("SELECT COUNT(*) AS count FROM messages m JOIN sessions s ON s.id=m.session_id WHERE s.user_id IS ?",userId),
