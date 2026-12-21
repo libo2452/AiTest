@@ -13,6 +13,10 @@ channelRoutes.post("/channels/webhook/test",async c=>{
  const token=c.req.header("X-Webhook-Token");if(!process.env.WEBHOOK_TOKEN||token!==process.env.WEBHOOK_TOKEN)return c.json({error:"Webhook Token 无效或未配置"},401);
  try{const message=await adapter.parse(c.req.raw);return c.json({ok:true,validated:true,channel:message.channel,externalUserId:message.externalUserId,externalChatId:message.externalChatId,textLength:message.text.length,message:"认证和消息格式校验成功；测试请求不会触发 Agent。"});}catch(error){return c.json({error:error instanceof Error?error.message:"Invalid webhook payload"},400);}
 });
+channelRoutes.post("/channels/webhook",async c=>{
+ const token=c.req.header("X-Webhook-Token");if(!process.env.WEBHOOK_TOKEN||token!==process.env.WEBHOOK_TOKEN)return c.json({error:"Unauthorized"},401);
+ try{const m=await adapter.parse(c.req.raw);let session=sessions.list("local").find(x=>x.channel===m.channel&&x.title===m.externalChatId);session??=sessions.create({userId:"local",channel:m.channel,title:m.externalChatId});const response=await chatRoutes.request("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:m.text,sessionId:session.id})});return new Response(await response.text(),{status:response.status,headers:{"Content-Type":"application/json"}});}catch(error){return c.json({error:error instanceof Error?error.message:"Invalid webhook"},400);}
+});
 channelRoutes.post("/channels/webhook/:token", async c => {
   const token=c.req.header("X-Webhook-Token")??c.req.param("token");if (!process.env.WEBHOOK_TOKEN || token !== process.env.WEBHOOK_TOKEN) return c.json({ error: "Unauthorized" }, 401);
   try {
