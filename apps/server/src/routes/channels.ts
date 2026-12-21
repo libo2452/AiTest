@@ -10,6 +10,40 @@ import { configureFeishu, disconnectFeishu, feishuStatus, receiveFeishuEvent } f
 
 export const channelRoutes = new Hono();
 const adapter = new GenericWebhookAdapter();
+function channelCounts(channel:string){
+ const messages=db.prepare("SELECT COUNT(*) AS count FROM messages m JOIN sessions s ON s.id=m.session_id WHERE s.channel=?").get(channel) as {count:number};
+ const sessionsCount=db.prepare("SELECT COUNT(*) AS count FROM sessions WHERE channel=?").get(channel) as {count:number};
+ const last=db.prepare("SELECT MAX(m.created_at) AS last_message_at FROM messages m JOIN sessions s ON s.id=m.session_id WHERE s.channel=?").get(channel) as {last_message_at?:string};
+ const inbox=db.prepare("SELECT status,COUNT(*) AS count FROM channel_inbox WHERE channel=? GROUP BY status").all(channel) as Array<{status:string;count:number}>;
+ return{messages:messages.count,sessions:sessionsCount.count,lastMessageAt:last.last_message_at??null,inbox:Object.fromEntries(inbox.map(x=>[x.status,x.count]))};
+}
+channelRoutes.get("/channels/overview",c=>{
+ let wechat:any={},tt:any={},feishu:any={},webhook:any={};
+ try{wechat=wechatStatus();}catch(error){wechat={connected:false,error:error instanceof Error?error.message:String(error)};}
+ try{tt=ttStatus();}catch(error){tt={configured:false,connected:false,lastError:error instanceof Error?error.message:String(error)};}
+ try{feishu=feishuStatus();}catch(error){feishu={configured:false,lastError:error instanceof Error?error.message:String(error)};}
+ try{webhook={configured:Boolean(currentWebhookToken()),source:process.env.WEBHOOK_TOKEN?"environment":storedWebhookToken()?"database":"none"};}catch(error){webhook={configured:false,lastError:error instanceof Error?error.message:String(error)};}
+ const channels=[
+  {id:"web",name:"Web Chat",configured:true,connected:true,state:"online",...channelCounts("web")},
+  {id:"webhook",name:"Generic Webhook",...webhook,connected:Boolean(webhook.configured),state:webhook.configured?"configured":"unconfigured",...channelCounts("webhook")},
+  {id:"wechat-clawbot",name:"微信 ClawBot",...wechat,connected:Boolean(wechat.connected&&wechat.polling),state:wechat.polling?"online":wechat.connected?"bound":"offline",...channelCounts("wechat-clawbot")},
+  {id:"feishu",name:"飞书 / Lark",...feishu,connected:Boolean(feishu.configured),state:feishu.configured?"configured":"unconfigured",...channelCounts("feishu")},
+  {id:"tt",name:"TT 机器人",...tt,state:tt.connectionState??"stopped",...channelCounts("tt")}
+ ];
+ const recentMessages=db.prepare("SELECT m.id,m.role,m.content,m.created_at,s.channel,s.title AS session_title FROM messages m JOIN sessions s ON s.id=m.session_id WHERE s.channel<>'web' ORDER BY m.created_at DESC LIMIT 20").all() as Array<Record<string,unknown>>;
+ const recentFailures=db.prepare("SELECT channel,message_id,status,last_error AS error,received_at AS created_at FROM channel_inbox WHERE status IN ('failed','dead') AND last_error IS NOT NULL ORDER BY received_at DESC LIMIT 20").all() as Array<Record<string,unknown>>;
+ const diagnostics=db.prepare("SELECT id,channel,event,level,message,details_json,created_at FROM channel_diagnostics ORDER BY created_at DESC LIMIT 30").all() as Array<Record<string,unknown>>;
+ return c.json({generatedAt:now(),channels,recentMessages,recentFailures,diagnostics:diagnostics.map(row=>({...row,details:JSON.parse(String(row.details_json??"{}"))}))});
+});
+channelRoutes.get("/channels/logs",c=>{
+ const channel=c.req.query("channel")??"",level=c.req.query("level")??"",limit=Math.min(200,Math.max(1,Number(c.req.query("limit")??100)));
+ const diagnostics=db.prepare("SELECT id,channel,event,level,message,details_json,created_at FROM channel_diagnostics WHERE (?='' OR channel=?) AND (?='' OR level=?) ORDER BY created_at DESC LIMIT ?").all(channel,channel,level,level,limit) as Array<Record<string,unknown>>;
+ const inbox=db.prepare("SELECT channel,message_id AS event,status AS level,last_error AS message,received_at AS created_at,attempts FROM channel_inbox WHERE (?='' OR channel=?) AND status IN ('failed','dead','processing') ORDER BY received_at DESC LIMIT ?").all(channel,channel,limit) as Array<Record<string,unknown>>;
+ const webhook=db.prepare("SELECT id,'webhook' AS channel,'request.'||status AS event,CASE WHEN status='success' THEN 'info' ELSE 'error' END AS level,error AS message,created_at FROM webhook_audit_logs WHERE (?='' OR 'webhook'=?) ORDER BY created_at DESC LIMIT ?").all(channel,channel,limit) as Array<Record<string,unknown>>;
+ const records=[...diagnostics,...inbox,...webhook].filter(row=>!level||row.level===level).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,limit);
+ return c.json({records});
+});
+
 const webhookSettingKey="webhook_channel_token";
 function webhookEncryptionKey(){const secret=process.env.CHANNEL_CREDENTIALS_KEY;if(!secret||secret.length<24)throw new Error("请配置至少 24 个字符的 CHANNEL_CREDENTIALS_KEY");return createHash("sha256").update(secret).digest();}
 function storedWebhookToken(){const row=db.prepare("SELECT value FROM app_settings WHERE key=?").get(webhookSettingKey) as {value:string}|undefined;if(!row)return undefined;const bytes=Buffer.from(row.value,"base64"),decipher=createDecipheriv("aes-256-gcm",webhookEncryptionKey(),bytes.subarray(0,12));decipher.setAuthTag(bytes.subarray(12,28));return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString("utf8");}
