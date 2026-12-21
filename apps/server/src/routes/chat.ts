@@ -158,7 +158,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
 export const chatRoutes = new Hono();
 chatRoutes.get("/messages/search",c=>{
  const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),role=c.req.query("role")??"",channel=c.req.query("channel")??"",from=c.req.query("from")??"",to=c.req.query("to")??"",limit=Math.min(100,Math.max(1,Number(c.req.query("limit")??50))),offset=Math.max(0,Number(c.req.query("offset")??0));
- const clauses=["s.user_id=?"];const params:unknown[]=[uid];
+ const clauses=["s.user_id=?"];const params:(string|number|null)[]=[uid];
  if(q){clauses.push("m.content LIKE ?");params.push("%"+q.replace(/[%_]/g,"")+"%");}
  if(role&&["user","assistant","system","tool"].includes(role)){clauses.push("m.role=?");params.push(role);}
  if(channel){clauses.push("s.channel=?");params.push(channel);}
@@ -170,7 +170,7 @@ chatRoutes.get("/messages/search",c=>{
  return c.json({messages:rows,total,limit,offset});
 });
 chatRoutes.get("/messages/export.csv",c=>{
- const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),role=c.req.query("role")??"",channel=c.req.query("channel")??"",clauses=["s.user_id=?"],params:unknown[]=[uid];
+ const uid=currentUserId(c),q=(c.req.query("q")??"").trim().slice(0,200),role=c.req.query("role")??"",channel=c.req.query("channel")??"",clauses=["s.user_id=?"],params:(string|number|null)[]=[uid];
  if(q){clauses.push("m.content LIKE ?");params.push("%"+q.replace(/[%_]/g,"")+"%");}
  if(role&&["user","assistant","system","tool"].includes(role)){clauses.push("m.role=?");params.push(role);}
  if(channel){clauses.push("s.channel=?");params.push(channel);}
