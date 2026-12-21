@@ -2,7 +2,7 @@ import{useEffect,useState}from"react";
 type Step={id:string;type:"plugin"|"skill"|"agent"|"deployment";capability?:string;skill?:string;agent?:string;planFrom?:string;timeoutMs?:number;onError?:"stop"|"continue"};
 type Workflow={id:string;name:string;trigger:{intents:string[]};context?:{environment?:string};steps:Step[];output?:{format?:string}};
 type Preview={workflowId:string;environment:string;mode:string;steps:Array<{ordinal:number;id:string;type:string;capability?:string|null;skill?:string|null;agent?:string|null;planFrom?:string|null;timeoutMs?:number;onError:string;sideEffectRisk:string}>;safetyNotes:string[];executed:boolean};
-type History={run_id:string;session_id:string;started_at:string;updated_at:string;event_count:number;workflow_id:string|null;workflow_status:string|null};
+type History={run_id:string;session_id:string;started_at:string;updated_at:string;event_count:number;workflow_id:string|null;workflow_status:string|null;run_status?:string|null};
 type SkillOption={id:string;name:string;description:string;capabilities?:string[]};
 type AgentOption={id:string;name:string;workflowId?:string};
 type IntentOption={id:string;name:string;intent:string;enabled:boolean};
