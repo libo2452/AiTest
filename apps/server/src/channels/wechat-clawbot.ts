@@ -12,6 +12,8 @@ type WeixinItem = { type?: number; text_item?: { text?: string }; voice_item?: {
 type WeixinMessage = { message_id?: number; seq?: number; message_type?: number; message_state?: number; from_user_id?: string; context_token?: string; item_list?: WeixinItem[] };
 const pending = new Map<string, PendingLogin>();
 function channelLog(event: string, details: Record<string, unknown> = {}): void {
+  const level = /failed|error|timeout|expired/i.test(event) ? "error" : /retry|poll/i.test(event) ? "warning" : "info";
+  recordChannelDiagnostic("wechat-clawbot", event, level, typeof details.error === "string" ? details.error : undefined, details);
   console.info("[WeChat ClawBot]", JSON.stringify({ event, at: new Date().toISOString(), ...details }));
 }
 let monitor: AbortController | undefined;
@@ -125,6 +127,7 @@ async function processInboxMessage(messageId: string): Promise<void> {
     db.prepare("UPDATE channel_inbox SET status='processed',processed_at=?,last_error=NULL WHERE channel='wechat-clawbot' AND message_id=?").run(now(), messageId);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    recordChannelDiagnostic("wechat-clawbot","inbox.processing.failed","error",message,{messageId,attempts:row.attempts+1});
     db.prepare("UPDATE channel_inbox SET status=CASE WHEN attempts>=5 THEN 'dead' ELSE 'failed' END,last_error=? WHERE channel='wechat-clawbot' AND message_id=?").run(message.slice(0, 2000), messageId);
     throw error;
   }
