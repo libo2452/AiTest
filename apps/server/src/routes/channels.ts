@@ -25,9 +25,9 @@ channelRoutes.get("/channels/overview",c=>{
  try{webhook={configured:Boolean(currentWebhookToken()),source:process.env.WEBHOOK_TOKEN?"environment":storedWebhookToken()?"database":"none"};}catch(error){webhook={configured:false,lastError:error instanceof Error?error.message:String(error)};}
  const channels=[
   {id:"web",name:"Web Chat",configured:true,connected:true,state:"online",...channelCounts("web")},
-  {id:"webhook",name:"Generic Webhook",...webhook,connected:Boolean(webhook.configured),state:webhook.configured?"configured":"unconfigured",...channelCounts("webhook")},
+  {id:"webhook",name:"Generic Webhook",...webhook,connected:false,state:webhook.configured?"configured":"unconfigured",...channelCounts("webhook")},
   {id:"wechat-clawbot",name:"微信 ClawBot",...wechat,connected:Boolean(wechat.connected&&wechat.polling),state:wechat.polling?"online":wechat.connected?"bound":"offline",...channelCounts("wechat-clawbot")},
-  {id:"feishu",name:"飞书 / Lark",...feishu,connected:Boolean(feishu.configured),state:feishu.configured?"configured":"unconfigured",...channelCounts("feishu")},
+  {id:"feishu",name:"飞书 / Lark",...feishu,connected:false,state:feishu.configured?"configured":"unconfigured",...channelCounts("feishu")},
   {id:"tt",name:"TT 机器人",...tt,state:tt.connectionState??"stopped",...channelCounts("tt")}
  ];
  const recentMessages=db.prepare("SELECT m.id,m.role,m.content,m.created_at,s.channel,s.title AS session_title FROM messages m JOIN sessions s ON s.id=m.session_id WHERE s.channel<>'web' ORDER BY m.created_at DESC LIMIT 20").all() as Array<Record<string,unknown>>;
