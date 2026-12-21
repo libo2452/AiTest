@@ -29,6 +29,7 @@ const serviceSchema=z.object({
   enabled:z.boolean().default(true)
 }).refine(value=>Object.keys(value.environments).length>0,{message:"至少配置一个部署环境",path:["environments"]});
 function publicConfig(){try{const c=runtimeConfig();return{configured:true,adapter:c.adapter,baseUrl:c.baseUrl,triggerPath:c.triggerPath,statusPath:c.statusPath,appKey:c.appKey,tokenConfigured:true,tokenSource:"OPPO_AGENT_GATEWAY_API_KEY",baseUrlSource:"AGENT_GATEWAY"};}catch(e){return{configured:false,adapter:"columbus",baseUrl:process.env.AGENT_GATEWAY??"",triggerPath:"/columbus/api/pipeline/execute/whole",statusPath:"/columbus/api/pipeline/workflow/exec/stageRunningStatus?workflowId={runId}",appKey:"ai-agent",tokenConfigured:Boolean(process.env.OPPO_AGENT_GATEWAY_API_KEY),error:e instanceof Error?e.message:"部署环境配置缺失",tokenSource:"OPPO_AGENT_GATEWAY_API_KEY",baseUrlSource:"AGENT_GATEWAY"};}}
+function recordDeploymentEvent(runId:string,type:string,payload:Record<string,unknown>={}){db.prepare("INSERT INTO deployment_run_events(id,run_id,type,payload,created_at) VALUES(?,?,?,?,?)").run(id(),runId,type,JSON.stringify(payload),now());}
 function serviceRow(row:any):DeploymentService{return JSON.parse(row.definition) as DeploymentService;}
 function listServices(){return (db.prepare("SELECT definition FROM deployment_services WHERE deleted=0 ORDER BY json_extract(definition, '$.name') COLLATE NOCASE, id").all() as any[]).map(x=>JSON.parse(x.definition) as DeploymentService);}
 function getService(serviceId:string){const row=db.prepare("SELECT definition FROM deployment_services WHERE id=? AND deleted=0").get(serviceId) as {definition:string}|undefined;return row?JSON.parse(row.definition) as DeploymentService:undefined;}
@@ -52,16 +53,16 @@ async function triggerRun(run:any, config:RestConfig){
  if(config.adapter==="columbus"&&(data.success!==true||data.fail===true))throw Error("Columbus 流水线触发失败："+String(data.msg??"接口返回 success=false"));
  const externalRunId=String(data.runId??data.id??data.data?.runId??data.data?.id??(config.adapter==="columbus"?data.data:undefined)??"");
  if(!externalRunId)throw Error("部署 API 响应缺少 runId/id，无法跟踪流水线");
- db.prepare("UPDATE deployment_runs SET status='submitted',external_run_id=?,response_json=?,updated_at=? WHERE id=?").run(externalRunId,JSON.stringify(data).slice(0,10000),now(),run.id);
+ db.prepare("UPDATE deployment_runs SET status='submitted',external_run_id=?,response_json=?,updated_at=? WHERE id=?").run(externalRunId,JSON.stringify(data).slice(0,10000),now(),run.id);recordDeploymentEvent(run.id,"deployment.submitted",{externalRunId,pipelineId,branch:payload.branch,response:data});
  return {externalRunId,response:data};
 }
 async function executeRun(runId:string){
  const run=db.prepare("SELECT * FROM deployment_runs WHERE id=?").get(runId) as any;if(!run)throw Error("部署任务不存在");
  if(run.status==="submitted"||run.status==="completed")return run;
  const config=runtimeConfig();
- db.prepare("UPDATE deployment_runs SET status='submitting',updated_at=? WHERE id=?").run(now(),runId);
+ db.prepare("UPDATE deployment_runs SET status='submitting',updated_at=? WHERE id=?").run(now(),runId);recordDeploymentEvent(runId,"deployment.submitting");
  try{const result=await triggerRun(run,config);return{...run,status:"submitted",external_run_id:result.externalRunId,response_json:JSON.stringify(result.response)};}
- catch(error){db.prepare("UPDATE deployment_runs SET status='failed',error=?,updated_at=? WHERE id=?").run(error instanceof Error?error.message:String(error),now(),runId);throw error;}
+ catch(error){const message=error instanceof Error?error.message:String(error);db.prepare("UPDATE deployment_runs SET status='failed',error=?,updated_at=? WHERE id=?").run(message,now(),runId);recordDeploymentEvent(runId,"deployment.failed",{error:message});throw error;}
 }
 export const deploymentRoutes=new Hono();
 deploymentRoutes.get("/deployments/config",c=>c.json(publicConfig()));
