@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } 
 import { db, now } from "../storage/database.js";
 import { sessions } from "../storage/repositories.js";
 import { chatRoutes } from "../routes/chat.js";
+import { recordChannelDiagnostic } from "./diagnostics.js";
 
 const API_BASE = "https://ilinkai.weixin.qq.com";
 const CHANNEL_VERSION = "3.0.1";
