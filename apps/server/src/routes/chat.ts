@@ -186,6 +186,12 @@ async function executeWorkflowJob(jobId: string) {
    onWorkflowEvent:event=>{const item=event as {type?:string;stepId?:string;output?:unknown};events.add(String(item.type??"workflow.event"),event,sessionId,runId);if(item.type==="workflow.step.completed"&&item.stepId){const next={completedStepIds:[...new Set([...checkpoint.completedStepIds,item.stepId])],outputs:{...checkpoint.outputs,[item.stepId]:item.output}};db.prepare("UPDATE workflow_jobs SET checkpoint_json=?,updated_at=? WHERE id=?").run(JSON.stringify(next),new Date().toISOString(),jobId);checkpoint.completedStepIds=next.completedStepIds;checkpoint.outputs=next.outputs;}}
   });
   const result=execution.result;
+  if(execution.workflowStatus==="failed"){
+   const reason="Workflow 节点执行失败；请查看节点日志后重试";
+   runs.fail(runId,reason);events.add("run.failed",{error:reason,workflowStatus:execution.workflowStatus},sessionId,runId);
+   db.prepare("UPDATE workflow_jobs SET status='failed',error=?,finished_at=?,updated_at=? WHERE id=?").run(reason,new Date().toISOString(),new Date().toISOString(),jobId);
+   return;
+  }
   messages.add(sessionId,"assistant",result.content,{runId,workflowId:execution.workflowId,workflowStatus:execution.workflowStatus});
   await archiveCompletedTurn(userId,sessionId,String(job.message),result.content);
   runs.finish(runId,result);events.add("run.completed",result,sessionId,runId);
