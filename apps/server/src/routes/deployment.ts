@@ -100,7 +100,7 @@ export async function executeWorkflowDeployment(input:{planFrom:string;outputs:R
   if(/prod/i.test(parsed.data.environment))throw Error("部署目标 "+service.name+"/"+parsed.data.environment+" 需要人工审批；Workflow 在部署节点停止，不能自动跳过生产审批");
   const key="workflow-"+id(),runId=id(),ts=now();
   const payload=buildDeploymentPayload({service,type:parsed.data.type,sourceId:parsed.data.sourceId,environment:parsed.data.environment,branch:binding.branch,commitSha:parsed.data.commitSha,idempotencyKey:key});
-  db.prepare("INSERT INTO deployment_runs(id,idempotency_key,service_id,source_type,source_id,environment,branch,pipeline_id,status,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(runId,key,service.id,parsed.data.type,parsed.data.sourceId,parsed.data.environment,binding.branch,binding.pipelineId,"planned",JSON.stringify(payload),ts,ts);
+  db.prepare("INSERT INTO deployment_runs(id,idempotency_key,service_id,source_type,source_id,environment,branch,pipeline_id,status,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(runId,key,service.id,parsed.data.type,parsed.data.sourceId,parsed.data.environment,binding.branch,binding.pipelineId,"planned",JSON.stringify(payload),ts,ts);recordDeploymentEvent(runId,"deployment.created",{status:"planned",environment:parsed.data.environment,serviceId:service.id,branch:binding.branch,pipelineId:binding.pipelineId,source:"workflow"});
   const submitted=await executeRun(runId);
   input.onEvent?.({type:"deployment.submitted",runId,externalRunId:submitted.external_run_id,serviceId:service.id,serviceName:service.name,environment:parsed.data.environment,pipelineId:binding.pipelineId});
   const deadline=Date.now()+(input.timeoutMs??1800000);
@@ -117,7 +117,7 @@ export async function executeWorkflowDeployment(input:{planFrom:string;outputs:R
    if(response.status>=300&&response.status<400)throw Error("部署状态 API 不允许重定向");
    if(!response.ok||data.success!==true)throw Error("Columbus 状态查询失败："+String(data.msg??data.message??response.status));
    lastResponse=data;status=mapColumbusWorkflowStatus(data);
-   db.prepare("UPDATE deployment_runs SET status=?,response_json=?,error=?,updated_at=? WHERE id=?").run(status,JSON.stringify(data).slice(0,10000),status==="failed"?"Columbus 流水线执行失败":null,now(),runId);
+   db.prepare("UPDATE deployment_runs SET status=?,response_json=?,error=?,updated_at=? WHERE id=?").run(status,JSON.stringify(data).slice(0,10000),status==="failed"?"Columbus 流水线执行失败":null,now(),runId);recordDeploymentEvent(runId,"deployment.status.refreshed",{status,workflowStatus:data.data?.workflowStatus,response:data});
    input.onEvent?.({type:"deployment.status",runId,externalRunId:current.external_run_id,status,workflowStatus:data.data?.workflowStatus});
    if(status==="completed")break;
    if(status==="failed")throw Error("部署失败："+String(data.msg??data.message??"请查看 Columbus 阶段/任务状态"));
