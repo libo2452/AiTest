@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
 
-type ApiRoute = Parameters<Parameters<typeof test>[0]>[0];
-
 const json = (data: unknown) => ({
   status: 200,
   contentType: "application/json",
@@ -60,7 +58,7 @@ test("Workflow editor saves, previews and submits a manual background run", asyn
       }));
     }
     if (path === "/workflows/demo-workflow/runs" && method === "POST") {
-      return route.fulfill({ status: 202, ...json({ runId: "run-123", jobId: "job-123", workflowId: workflow.id, status: "queued" }) });
+      return route.fulfill({ ...json({ runId: "run-123", jobId: "job-123", workflowId: workflow.id, status: "queued" }), status: 202 });
     }
     if (path === "/workflows/runs/run-123") {
       return route.fulfill(json({
@@ -180,8 +178,8 @@ test("Deployment page creates a production approval request and records rejectio
     if (path === "/deployments/runs" && method === "POST") {
       deploymentCreated = true;
       return route.fulfill({
-        status: 201,
         ...json({ run: { id: "deployment-1", status: "awaiting_approval", request: {} }, message: "生产环境部署需要人工审批" }),
+        status: 201,
       });
     }
     if (path === "/deployments/runs/deployment-1" && method === "GET") {
