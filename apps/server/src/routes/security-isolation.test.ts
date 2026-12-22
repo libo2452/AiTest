@@ -137,6 +137,8 @@ test("user-owned sessions, memories, documents, tasks, triggers and workflow tra
     assert.ok(triggersA.some((item: any) => item.id === created.triggerA));
     assert.ok(!triggersA.some((item: any) => item.id === created.triggerB));
     assert.equal((await request("/triggers/" + created.triggerB, userA, { method: "DELETE" })).status, 404);
+    const triggersB = ((await (await request("/triggers", userB)).json()) as any).triggers;
+    assert.ok(triggersB.some((item: any) => item.id === created.triggerB));
 
     for (const [owner, sessionId, runKey, jobKey] of [[userA, created.sessionA!, "runA", "jobA"], [userB, created.sessionB!, "runB", "jobB"]] as const) {
       const runId = id();
@@ -214,6 +216,7 @@ test("deployment creation, listing and approval are tenant-scoped and production
     assert.ok(!listB.some((item: any) => item.id === firstBody.run.id));
     assert.equal((await request("/deployments/runs/" + firstBody.run.id, userB)).status, 404);
     assert.equal((await request("/deployments/runs/" + firstBody.run.id + "/approval", userB, { method: "POST", body: json({ approved: false }) })).status, 404);
+    assert.equal((await request("/deployments/runs/" + firstBody.run.id + "/refresh", userB, { method: "POST" })).status, 404);
 
     const trace = await request("/deployments/runs/" + firstBody.run.id, userA);
     assert.equal(trace.status, 200);
