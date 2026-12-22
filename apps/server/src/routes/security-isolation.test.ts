@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import { requireConfiguredAuth } from "../middleware/auth.js";
 import { db, id, now } from "../storage/database.js";
+import { messages } from "../storage/repositories.js";
 import { sessionRoutes } from "./sessions.js";
 import { memoryRoutes } from "./memory.js";
 import { knowledgeRoutes } from "./knowledge.js";
@@ -79,6 +80,16 @@ test("user-owned sessions, memories, documents, tasks, triggers and workflow tra
     assert.equal(sessionBResponse.status, 201);
     created.sessionA = String(((await sessionAResponse.json()) as any).session.id);
     created.sessionB = String(((await sessionBResponse.json()) as any).session.id);
+    messages.add(created.sessionA, "user", "tenant-private-message-A");
+    messages.add(created.sessionB, "user", "tenant-private-message-B");
+
+    const messageSearchA = ((await (await request("/messages/search?q=tenant-private-message", userA)).json()) as any);
+    assert.equal(messageSearchA.total, 1);
+    assert.ok(messageSearchA.messages[0].content.includes("message-A"));
+    const messageExportA = await request("/messages/export.csv?q=tenant-private-message", userA);
+    const messageCsvA = await messageExportA.text();
+    assert.ok(messageCsvA.includes("tenant-private-message-A"));
+    assert.ok(!messageCsvA.includes("tenant-private-message-B"));
 
     const ownSessions = await request("/sessions", userA);
     const ownSessionIds = ((await ownSessions.json()) as any).sessions.map((item: any) => item.id);
