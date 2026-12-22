@@ -85,7 +85,7 @@ test("Workflow editor saves, previews and submits a manual background run", asyn
   await page.getByRole("button", { name: "手工运行 Workflow" }).click();
   await expect(page.getByText(/任务已提交后台执行/)).toBeVisible();
   expect(calls.some(call => call.method === "POST" && call.path === "/workflows/demo-workflow/runs")).toBe(true);
-  await expect(page.getByText(/run-123/)).toBeVisible();
+  await expect(page.getByText("执行追踪 · run-123")).toBeVisible();
 });
 
 test("Messages page filters records, opens message metadata and exports CSV", async ({ page }) => {
