@@ -88,7 +88,9 @@ test("user-owned sessions, memories, documents, tasks, triggers and workflow tra
     assert.ok(messageSearchA.messages[0].content.includes("message-A"));
     const messageExportA = await request("/messages/export.csv?q=tenant-private-message", userA);
     const messageCsvA = await messageExportA.text();
-    assert.ok(messageCsvA.includes("tenant-private-message-A"));
+    assert.equal(messageExportA.status, 200, messageCsvA);
+    assert.match(messageExportA.headers.get("content-type") ?? "", /text\\/csv/i);
+    assert.ok(messageCsvA.includes("tenant-private-message-A"), "CSV export did not include the caller message: " + JSON.stringify(messageCsvA));
     assert.ok(!messageCsvA.includes("tenant-private-message-B"));
 
     const ownSessions = await request("/sessions", userA);
