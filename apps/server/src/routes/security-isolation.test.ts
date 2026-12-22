@@ -125,7 +125,7 @@ test("user-owned sessions, memories, documents, tasks, triggers and workflow tra
     const triggersA = ((await (await request("/triggers", userA)).json()) as any).triggers;
     assert.ok(triggersA.some((item: any) => item.id === created.triggerA));
     assert.ok(!triggersA.some((item: any) => item.id === created.triggerB));
-    assert.equal((await request("/triggers/" + created.triggerB, userA)).status, 404);
+    assert.equal((await request("/triggers/" + created.triggerB, userA, { method: "DELETE" })).status, 404);
 
     for (const [owner, sessionId, runKey, jobKey] of [[userA, created.sessionA!, "runA", "jobA"], [userB, created.sessionB!, "runB", "jobB"]] as const) {
       const runId = id();
