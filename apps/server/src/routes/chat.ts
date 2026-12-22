@@ -120,7 +120,7 @@ export async function executeRoutedMessage(input: { userId: string; message: str
  const execution = await workflowEngine.execute(definition, input.message, {
   plugins: pluginRegistry, skills: skillLoader, context: { environment, mode: decision.mode, authorizedCapabilities, capabilityCeiling }, signal: input.signal, resume: input.workflowResume,
   onEvent: event => input.onWorkflowEvent?.(event),
-  deploymentExecutor: async (step, values) => executeWorkflowDeployment({ planFrom: step.planFrom!, outputs: values.outputs, timeoutMs: step.timeoutMs, signal: values.signal, onEvent: event => input.onWorkflowEvent?.({ ...event, workflowId: definition.id, stepId: step.id }) }),
+  deploymentExecutor: async (step, values) => executeWorkflowDeployment({ userId: input.userId, planFrom: step.planFrom!, outputs: values.outputs, timeoutMs: step.timeoutMs, signal: values.signal, onEvent: event => input.onWorkflowEvent?.({ ...event, workflowId: definition.id, stepId: step.id }) }),
   async agentExecutor(agentId, values) {
    const selectedProfile = profileRegistry.get(agentId) ?? profile;
    const agentSkills = selectedProfile ? await Promise.all(selectedProfile.skillIds.map(skillId => skillLoader.load(skillId))) : [];
