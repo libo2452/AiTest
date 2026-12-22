@@ -204,7 +204,7 @@ test("Deployment page creates a production approval request and records rejectio
   await page.getByLabel("目标环境").selectOption("PROD");
   await page.getByRole("button", { name: "创建并触发部署" }).click();
 
-  await expect(page.getByText("部署任务已创建：awaiting_approval")).toBeVisible();
+  await expect(page.getByText("生产环境部署需要人工审批")).toBeVisible();
   await expect(page.getByText("deployment-1").first()).toBeVisible();
   expect(calls.some(call => call.method === "POST" && call.path === "/deployments/runs" && (call.body as any)?.environment === "PROD")).toBe(true);
 
