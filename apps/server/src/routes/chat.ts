@@ -177,7 +177,7 @@ chatRoutes.get("/messages/export.csv",c=>{
  if(from){clauses.push("m.created_at>=?");params.push(from);}
  if(to){clauses.push("m.created_at<=?");params.push(to);}
  const rows=db.prepare("SELECT m.created_at,s.title AS session_title,s.channel,m.role,m.content,m.metadata FROM messages m JOIN sessions s ON s.id=m.session_id WHERE "+clauses.join(" AND ")+" ORDER BY m.created_at DESC LIMIT 10000").all(...params) as Array<Record<string,unknown>>;
- const cell=(v:unknown)=>{const value=String(v??"").replace(/"/g,'""').replace(/[\\r\\n]+/g," ");const safe=/^[=+@-]/.test(value)?"'"+value:value;return '"' + safe + '"' ;};
+ const cell=(v:unknown)=>{const value=String(v??"").replace(/"/g,'""').replace(/[\r\n]+/g," ");const safe=/^[=+@-]/.test(value)?"'"+value:value;return '"' + safe + '"' ;};
  const csv=["created_at,session,channel,role,content,metadata",...rows.map(x=>[x.created_at,x.session_title,x.channel,x.role,x.content,x.metadata].map(cell).join(","))].join("\\r\\n");
  return new Response("\\uFEFF"+csv,{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="aether-messages.csv"',"Cache-Control":"no-store"}});
 });
