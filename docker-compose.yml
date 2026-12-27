@@ -2,13 +2,13 @@ services:
   server:
     build: {context: ., dockerfile: apps/server/Dockerfile}
     env_file: .env
-    environment: {DATABASE_PATH: /app/data/aether.db, CHROMA_URL: http://chroma:8000, NODE_ENV: production}
+    environment: {DATABASE_PATH: /app/data/aether.db, CHROMA_URL: http://chroma:8000, NODE_ENV: production, REQUIRE_AUTH: ${REQUIRE_AUTH:-true}}
     volumes: ["./data:/app/data"]
     depends_on: {chroma: {condition: service_healthy}}
     restart: unless-stopped
   web:
     build: {context: ., dockerfile: apps/web/Dockerfile}
-    ports: ["8080:80"]
+    ports: ["${AETHER_PORT:-8080}:80"]
     depends_on: [server]
     restart: unless-stopped
   chroma:
