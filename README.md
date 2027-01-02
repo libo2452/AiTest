@@ -56,7 +56,7 @@ pnpm dev
 ```
 To switch modes, change `CHROMA_IS_PERSISTENT` in `.env` and recreate Chroma with `docker compose up -d --force-recreate chroma`. Switching to memory mode does not delete the files already on disk; switching back to persistent mode makes the prior persistent index available again.
 
-For a full container deployment use `docker compose up -d --build`; the same host directory is mounted into Chroma so persistent-mode data survives container replacement.
+For a full container deployment use `docker compose up -d`; the API runs from the official Node.js image and installs/builds the app at container startup, while the Web service runs the official nginx image. The same host directory is mounted into Chroma so persistent-mode data survives container replacement.
 
 If you previously used the named Docker volume `chroma_data`, back it up or copy its contents into `./data/chroma` before switching to this bind-mounted directory, otherwise the old vector index will not appear in the new location.
 

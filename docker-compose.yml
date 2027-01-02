@@ -1,8 +1,24 @@
 services:
   server:
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
+    image: node:24-alpine
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >-
+        corepack enable &&
+        corepack prepare pnpm@10.12.1 --activate &&
+        mkdir -p /app/apps /app/packages &&
+        cp /src/package.json /src/pnpm-workspace.yaml /src/tsconfig.base.json /app/ &&
+        cp -a /src/apps/server /app/apps/ &&
+        cp -a /src/packages/shared /app/packages/ &&
+        cp -a /src/skills /src/config /app/ &&
+        pnpm install --no-frozen-lockfile &&
+        pnpm --filter @aether/server build &&
+        exec node apps/server/dist/index.js
+    volumes:
+      - ./:/src:ro
+      - ./data:/app/data
     env_file:
       - .env
     environment:
@@ -10,17 +26,16 @@ services:
       CHROMA_URL: http://chroma:8000
       NODE_ENV: production
       REQUIRE_AUTH: "${REQUIRE_AUTH:-true}"
-    volumes:
-      - ./data:/app/data
     depends_on:
       chroma:
         condition: service_healthy
     restart: unless-stopped
 
   web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
+    image: nginx:1.27-alpine
+    volumes:
+      - ./apps/web/dist:/usr/share/nginx/html:ro
+      - ./apps/web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "${AETHER_PORT:-8080}:80"
     depends_on:
